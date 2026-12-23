@@ -162,7 +162,6 @@ class PermissionCenterActivity : AppCompatActivity() {
         GradientDrawable().apply {
             cornerRadius = dp(18).toFloat()
             setColor(bgColor)
-            setStroke(dp(1), borderColor)
         }
 
     private fun gradientButton(start: Int, end: Int) =
@@ -173,7 +172,6 @@ class PermissionCenterActivity : AppCompatActivity() {
     private fun pillBadge(bg: Int, stroke: Int) = GradientDrawable().apply {
         cornerRadius = dp(99).toFloat()
         setColor(bg)
-        setStroke(dp(1), stroke)
     }
 
     private fun label(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {

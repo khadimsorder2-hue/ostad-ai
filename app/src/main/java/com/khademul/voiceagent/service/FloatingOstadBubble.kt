@@ -44,7 +44,6 @@ class FloatingOstadBubble(private val context: Context) {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#6C63FF"))
-                setStroke(3, Color.parseColor("#2EE6D6"))
             }
         }
         val size = (54 * context.resources.displayMetrics.density).toInt()
@@ -57,7 +56,6 @@ class FloatingOstadBubble(private val context: Context) {
             background = GradientDrawable().apply {
                 cornerRadius = 40f
                 setColor(Color.parseColor("#E6141A29"))
-                setStroke(2, Color.parseColor("#2A3550"))
             }
         }
         chips.addView(makeChip("🎙 Speak") {

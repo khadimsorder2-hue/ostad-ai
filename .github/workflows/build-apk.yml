@@ -76,6 +76,12 @@ jobs:
             echo "SIGN_MODE=ephemeral-release" >> "$GITHUB_ENV"
           fi
 
+      - name: Resolve versionName from build.gradle.kts
+        run: |
+          VERSION=$(grep -m1 'versionName =' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          echo "OSTAD_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Ostad release version: v$VERSION"
+
       - name: Zipalign, Sign (v1+v2+v3) & Verify All ARM32/ARM64 Release APKs
         run: |
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
@@ -83,7 +89,7 @@ jobs:
           for apk in app/build/outputs/apk/release/*-release-unsigned.apk; do
             base=$(basename "$apk" -release-unsigned.apk)
             aligned="signed_apks/${base}-aligned.apk"
-            signed="signed_apks/Ostad-v10.1-${base#app-}-release-signed.apk"
+            signed="signed_apks/Ostad-v${OSTAD_VERSION}-${base#app-}-release-signed.apk"
             "$BUILD_TOOLS/zipalign" -f -p 4 "$apk" "$aligned"
             "$BUILD_TOOLS/apksigner" sign \
               --ks ostad-release.keystore \
@@ -104,26 +110,26 @@ jobs:
       - name: Upload Signed ARM 32-bit Release APK (armeabi-v7a)
         uses: actions/upload-artifact@v4
         with:
-          name: Ostad-v10.1-ARM32-armeabi-v7a-release-signed
+          name: Ostad-v${OSTAD_VERSION}-ARM32-armeabi-v7a-release-signed
           path: signed_apks/*armeabi-v7a*signed.apk
 
       - name: Upload Signed ARM 64-bit Release APK (arm64-v8a)
         uses: actions/upload-artifact@v4
         with:
-          name: Ostad-v10.1-ARM64-arm64-v8a-release-signed
+          name: Ostad-v${OSTAD_VERSION}-ARM64-arm64-v8a-release-signed
           path: signed_apks/*arm64-v8a*signed.apk
 
       - name: Upload Signed Universal Release APK (ARM32 + ARM64)
         uses: actions/upload-artifact@v4
         with:
-          name: Ostad-v10.1-Universal-release-signed
+          name: Ostad-v${OSTAD_VERSION}-Universal-release-signed
           path: signed_apks/*universal*signed.apk
 
       - name: Upload Unit Test & Lint Reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Ostad-v10.1-verification-reports
+          name: Ostad-v${OSTAD_VERSION}-verification-reports
           path: |
             app/build/reports/tests/testDebugUnitTest/
             app/build/reports/lint-results-debug.html

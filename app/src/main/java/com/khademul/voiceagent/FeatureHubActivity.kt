@@ -95,7 +95,6 @@ class FeatureHubActivity : AppCompatActivity() {
         GradientDrawable().apply {
             cornerRadius = dp(radiusDp).toFloat()
             setColor(Color.parseColor(bgHex))
-            setStroke(dp(1), Color.parseColor(strokeHex))
         }
 
     private fun gradientBtn(startHex: String, endHex: String, radiusDp: Int = 14) =
@@ -400,21 +399,80 @@ class FeatureHubActivity : AppCompatActivity() {
 
     private fun renderVoicePack() {
         container.removeAllViews()
-        container.addView(heroTextCard("OFFLINE & ONLINE VOICE STUDIO", "ওস্তাদ অফলাইন eSpeak বাংলা/ইংরেজি এবং সিস্টেম TTS দুটোই সাপোর্ট করে। নিচে টেস্ট করে দেখুন বা হাই-কোয়ালিটি ভয়েস প্যাক ডাউনলোড করুন।"))
+        container.addView(heroTextCard("OFFLINE & ONLINE VOICE STUDIO", "ওস্তাদ অফলাইন eSpeak বাংলা/ইংরেজি এবং সিস্টেম TTS দুটোই সাপোর্ট করে। নিচে টেস্ট করে দেখুন বা হাই-কোয়ালিটি ভয়েস প্যাক ডাউনলোড করুন।"))
         val etTest = inputField("টেস্ট বাক্য লিখুন...").apply {
             setText("আসসালামু আলাইকুম! আমি ওস্তাদ ভার্সন দশ, আপনার অটোনোমাস এআই অ্যাসিস্ট্যান্ট।")
         }
         container.addView(etTest, lp(10))
-        container.addView(primaryBtn("🔊 ভয়েস টেস্ট করুন") {
+        container.addView(primaryBtn("🔊 ভয়েস টেস্ট করুন") {
             val txt = etTest.text.toString().trim().ifBlank { "আমি ওস্তাদ!" }
             voicePlayer.speak(txt, prefs.getApiKeysList(), prefs.voiceEngine, prefs.voicePersona, prefs.language)
         })
-        container.addView(secondaryBtn("📥 সিস্টেম বাংলা ভয়েস প্যাক ডাউনলোড") {
+
+        // ---- ডিফল্ট ভয়েস প্যাক নির্ধারণ (অফলাইনে কোনটা, অনলাইনে কোনটা) ----
+        val modeLabel = if (prefs.voiceEngine == SecurePrefs.VOICE_ENGINE_AUTO)
+            "🤖 অটো (ইন্টারনেট অনুযায়ী — প্রস্তাবিত)" else "🎯 ফিক্সড: ${engineLabel(prefs.voiceEngine)}"
+        container.addView(heroTextCard(
+            "DEFAULT VOICE PACKS",
+            "বর্তমান মোড: $modeLabel\n" +
+                "🌐 অনলাইন: ${engineLabel(prefs.voiceEngineOnline)}\n" +
+                "📴 অফলাইন: ${engineLabel(prefs.voiceEngineOffline)}\n\n" +
+                "ইন্টারনেট থাকলে অনলাইন প্যাক, না থাকলে অফলাইন প্যাক নিজে থেকেই ব্যবহৃত হবে।"
+        ))
+        container.addView(secondaryBtn("🌐 অনলাইন ভয়েস প্যাক বাছাই করুন") { showEnginePicker(true) })
+        container.addView(secondaryBtn("📴 অফলাইন ভয়েস প্যাক বাছাই করুন") { showEnginePicker(false) })
+        if (prefs.voiceEngine != SecurePrefs.VOICE_ENGINE_AUTO) {
+            container.addView(ghostBtn("🤖 অটো মোডে ফিরে যান (নেট অনুযায়ী ভয়েস)") {
+                prefs.voiceEngine = SecurePrefs.VOICE_ENGINE_AUTO
+                renderVoicePack()
+            })
+        }
+
+        container.addView(secondaryBtn("📥 সিস্টেম বাংলা ভয়েস প্যাক ডাউনলোড") {
             OfflinePackManager.openTtsVoicePackDownloader(this)
         })
         container.addView(ghostBtn("🎙 অফলাইন স্পিচ রিকগনিশন প্যাক") {
             OfflinePackManager.openGoogleSpeechOfflineDownload(this)
         })
+    }
+
+    private fun engineLabel(engine: String): String = when (engine) {
+        SecurePrefs.VOICE_ENGINE_GEMINI_LITE -> "Gemini Lite TTS (দ্রুত, প্রিমিয়াম)"
+        SecurePrefs.VOICE_ENGINE_GEMINI_PRO -> "Gemini Pro TTS (সর্বোচ্চ কোয়ালিটি)"
+        SecurePrefs.VOICE_ENGINE_DEVICE -> "সিস্টেম/ডিভাইস TTS (অফলাইন)"
+        SecurePrefs.VOICE_ENGINE_BUNDLED -> "বান্ডেলড অফলাইন TTS (eSpeak বাংলা)"
+        SecurePrefs.VOICE_ENGINE_AUTO -> "অটো (নেট অনুযায়ী)"
+        else -> engine
+    }
+
+    /** অনলাইন/অফলাইন ডিফল্ট ভয়েস প্যাক পিকার — ইউজার ঠিক করে কোন অবস্থায় কোন ইঞ্জিন থাকবে। */
+    private fun showEnginePicker(forOnline: Boolean) {
+        val options: List<Pair<String, String>> = if (forOnline) listOf(
+            SecurePrefs.VOICE_ENGINE_GEMINI_LITE to "Gemini Lite TTS — দ্রুত, প্রিমিয়াম বাংলা ভয়েস (প্রস্তাবিত)",
+            SecurePrefs.VOICE_ENGINE_GEMINI_PRO to "Gemini Pro TTS — সর্বোচ্চ কোয়ালিটি, একটু ধীর",
+            SecurePrefs.VOICE_ENGINE_DEVICE to "সিস্টেম/ডিভাইস TTS — নেট খরচ হবে না",
+            SecurePrefs.VOICE_ENGINE_BUNDLED to "বান্ডেলড অফলাইন TTS — eSpeak বাংলা"
+        ) else listOf(
+            SecurePrefs.VOICE_ENGINE_BUNDLED to "বান্ডেলড অফলাইন TTS — eSpeak বাংলা (প্রস্তাবিত, সবসময় কাজ করে)",
+            SecurePrefs.VOICE_ENGINE_DEVICE to "সিস্টেম/ডিভাইস TTS — ফোনে ইনস্টল করা ভয়েস প্যাক",
+            SecurePrefs.VOICE_ENGINE_GEMINI_LITE to "Gemini Lite TTS — নেট ফিরলে অটো কাজ করবে",
+            SecurePrefs.VOICE_ENGINE_GEMINI_PRO to "Gemini Pro TTS — নেট ফিরলে অটো কাজ করবে"
+        )
+        val labels = options.map { it.second }.toTypedArray()
+        val current = if (forOnline) prefs.voiceEngineOnline else prefs.voiceEngineOffline
+        val checkedIdx = options.indexOfFirst { it.first == current }.coerceAtLeast(0)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(if (forOnline) "🌐 অনলাইন ভয়েস প্যাক (ইন্টারনেট থাকলে)" else "📴 অফলাইন ভয়েস প্যাক (নেট না থাকলে)")
+            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
+                val engine = options[which].first
+                if (forOnline) prefs.voiceEngineOnline = engine else prefs.voiceEngineOffline = engine
+                HapticHelper.confirm(this)
+                Toast.makeText(this, "✓ সেভ হয়েছে: ${engineLabel(engine)}", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                renderVoicePack()
+            }
+            .setNegativeButton("বাতিল", null)
+            .show()
     }
 
     private fun renderHandsFree() {

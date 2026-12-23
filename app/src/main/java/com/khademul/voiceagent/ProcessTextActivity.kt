@@ -55,7 +55,6 @@ class ProcessTextActivity : AppCompatActivity() {
         GradientDrawable().apply {
             cornerRadius = dp(r).toFloat()
             setColor(Color.parseColor(bg))
-            setStroke(dp(1), Color.parseColor(stroke))
         }
 
     private fun gradBtn(s: String, e: String) =

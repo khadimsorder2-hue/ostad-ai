@@ -6,5 +6,4 @@
         android:topRightRadius="20dp"
         android:bottomLeftRadius="6dp"
         android:bottomRightRadius="20dp" />
-    <stroke android:width="1dp" android:color="#233559" />
 </shape>

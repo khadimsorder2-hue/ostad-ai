@@ -30,7 +30,6 @@ import android.view.WindowManager
 import android.view.animation.Animation
 import android.animation.ValueAnimator
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.ScaleAnimation
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -84,14 +83,13 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
     }
 
     private var wm: WindowManager? = null
-    private var bubbleOrb: TextView? = null
+    private var bubbleOrb: com.khademul.voiceagent.ui.PremiumOrbView? = null
     private var bubbleRoot: LinearLayout? = null
     private var panelRoot: LinearLayout? = null
     private var tvPanelStatus: TextView? = null
     private var tvPanelHeard: TextView? = null
     private var tvPanelAnswer: TextView? = null
     private var btnConfirmPending: Button? = null
-    private var pulseAnim: Animation? = null
 
     private var voicePlayer: VoicePlayer? = null
     private var speech: SpeechRecognizer? = null
@@ -171,42 +169,11 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         val prefs = SecurePrefs(this)
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val orbWrap = FrameLayout(this)
-        val ring = TextView(this).apply {
-            text = "✦"
-            textSize = 24f
-            setTextColor(Color.TRANSPARENT)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#3822D3EE"))
-                setStroke(3, Color.parseColor("#22D3EE"))
-            }
-        }
-        val size = (58 * dm.density).toInt()
+        // প্রিমিয়াম অর্ব: গ্লো ব্লুম + গ্লাস বডি + ঘূর্ণায়মান দ্বৈত আর্ক + ব্রিদিং পালস (v10.2)
+        val orbWrap = com.khademul.voiceagent.ui.PremiumOrbView(this, prefs.reducedMotionEnabled)
+        bubbleOrb = orbWrap
         val ringSize = (86 * dm.density).toInt()
-        orbWrap.addView(ring, FrameLayout.LayoutParams(ringSize, ringSize))
-        val orb = TextView(this).apply {
-            text = "✦"
-            textSize = 21f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                colors = intArrayOf(Color.parseColor("#6366F1"), Color.parseColor("#22D3EE"))
-                orientation = GradientDrawable.Orientation.TL_BR
-            }
-        }
-        orbWrap.addView(orb, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
-        root.addView(orbWrap)
-        bubbleOrb = orb
-
-        if (!prefs.reducedMotionEnabled) {
-            pulseAnim = ScaleAnimation(1f, 1.22f, 1f, 1.22f, Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f).apply {
-                duration = 1600; repeatMode = Animation.REVERSE; repeatCount = Animation.INFINITE
-            }
-            ring.startAnimation(pulseAnim)
-        }
+        root.addView(orbWrap, LinearLayout.LayoutParams(ringSize, ringSize))
 
         val savedX = prefs.bubbleX.coerceIn(0, (dm.widthPixels - ringSize).coerceAtLeast(0))
         val savedY = prefs.bubbleY.coerceIn(0, (dm.heightPixels - ringSize).coerceAtLeast(0))
@@ -286,7 +253,6 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             background = GradientDrawable().apply {
                 cornerRadius = 26f * dm.density
                 setColor(Color.parseColor("#F50A1124"))
-                setStroke(2, Color.parseColor("#22D3EE"))
             }
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
@@ -443,7 +409,6 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
     }
 
     private fun removeViews() {
-        pulseAnim?.cancel()
         mainHandler.removeCallbacksAndMessages(null)
         try { card?.let { wm?.removeView(it) } } catch (_: Exception) {}
         card = null; tvCardBody = null; btnHudPause = null
@@ -486,7 +451,6 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             background = GradientDrawable().apply {
                 cornerRadius = 26f * dm.density
                 setColor(Color.parseColor("#E6141A29"))
-                setStroke(1, Color.parseColor("#22D3EE"))
             }
             setPadding((12 * dm.density).toInt(), (8 * dm.density).toInt(), (12 * dm.density).toInt(), (8 * dm.density).toInt())
         }
@@ -693,7 +657,6 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             background = GradientDrawable().apply {
                 cornerRadius = 20f * d
                 setColor(Color.parseColor("#EB0A1124"))
-                setStroke(dp(1), Color.parseColor("#22D3EE"))
             }
             val body = TextView(this@HandsFreeBubbleService).apply {
                 textSize = 12.5f
@@ -897,7 +860,8 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
                 AgentState.FAILED -> "!"
                 else -> "✦"
             }
-            bubbleOrb?.text = symbol
+            val isActive = state != AgentState.IDLE
+            bubbleOrb?.setSymbol(symbol, isActive)
         }
     }
 

@@ -217,7 +217,6 @@ class WebHubActivity : AppCompatActivity() {
                 background = GradientDrawable().apply {
                     cornerRadius = dp(14).toFloat()
                     setColor(Color.parseColor("#111B33"))
-                    setStroke(dp(1), Color.parseColor("#253659"))
                 }
                 setOnClickListener {
                     tvTitle.text = sc.label

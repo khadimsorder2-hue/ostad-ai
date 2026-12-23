@@ -1,8 +1,14 @@
-# Ostad v10.0 — Autonomous Voice-First Android AI Agent
+# Ostad v10.2 — Autonomous Voice-First Android AI Agent
 
-Ostad v10.0 upgrades Ostad v9.1 into a modular, voice-first, autonomous Android AI agent engineered for native Kotlin performance and low-RAM 32-bit (`armeabi-v7a`) Android devices.
+Ostad v10.2 upgrades Ostad v9.1 into a modular, voice-first, autonomous Android AI agent engineered for native Kotlin performance and low-RAM 32-bit (`armeabi-v7a`) Android devices.
 
 ## Key Capabilities (v10.0)
+
+- **UI Experience Refresh (v10.2)**:
+  - Update / Permission / Studio tiles now live at the end of the **INTELLIGENCE MODULES** grid on Home (the floating on-screen buttons were removed).
+  - Fully border-free design — every card, button, input, chip, bubble and nav bar stroke stripped (14 drawables + 12 programmatic borders).
+  - **Default voice-pack selectors**: separate offline vs online engine choice (`voiceEngineOffline` = bundled eSpeak Bangla, `voiceEngineOnline` = Gemini Lite) with a new **AUTO connectivity mode** in `VoicePlayer.resolveVoiceEngine()` — online picks the online pack, no-network falls back to the offline pack (Gemini selections degrade to bundled TTS when offline).
+  - **Premium Hands-Free orb** (`ui/PremiumOrbView`): multi-stop glass body, glow bloom, rim light, rotating dual arcs, specular highlight, breathing pulse and state-aware glow/symbols; static render when Reduced Motion is on.
 
 - **Modular Autonomous Brain (`agent/`)**:
   - `AgentStateMachine` (11 synchronized lifecycle-safe states: `IDLE`, `LISTENING`, `THINKING`, `PLANNING`, `WAITING_FOR_CONFIRMATION`, `EXECUTING`, `VERIFYING`, `RECOVERING`, `COMPLETED`, `FAILED`, `CANCELLED`).

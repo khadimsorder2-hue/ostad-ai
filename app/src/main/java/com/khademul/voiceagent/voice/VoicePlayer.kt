@@ -131,10 +131,11 @@ class VoicePlayer(private val context: Context) : TextToSpeech.OnInitListener {
             onDone?.invoke()
         }
 
-        if (voiceEngine == SecurePrefs.VOICE_ENGINE_BUNDLED) {
+        val engine = resolveVoiceEngine(voiceEngine)
+        if (engine == SecurePrefs.VOICE_ENGINE_BUNDLED) {
             speakBundledTts(clean, voicePersona, languageTag, onStatus, wrappedDone); return
         }
-        if (voiceEngine == SecurePrefs.VOICE_ENGINE_DEVICE || apiKeys.isEmpty()) {
+        if (engine == SecurePrefs.VOICE_ENGINE_DEVICE || apiKeys.isEmpty()) {
             speakDeviceWithFallback(clean, voicePersona, languageTag, onStatus, wrappedDone); return
         }
         val isBoy = (voicePersona == SecurePrefs.PERSONA_CALM_BOY)
@@ -146,13 +147,37 @@ class VoicePlayer(private val context: Context) : TextToSpeech.OnInitListener {
             var wav: ByteArray? = null
             for (key in apiKeys) {
                 if (!isSpeaking) return@execute
-                wav = fetchGeminiTtsWav(key, voiceEngine, prebuilt, style, clean.take(600))
+                wav = fetchGeminiTtsWav(key, engine, prebuilt, style, clean.take(600))
                 if (wav != null && wav.isNotEmpty()) break
             }
             if (!isSpeaking) return@execute
             if (wav != null && wav.isNotEmpty()) mainHandler.post { playWav(wav, onStatus, wrappedDone) }
             else mainHandler.post { speakDeviceWithFallback(clean, voicePersona, languageTag, onStatus, wrappedDone) }
         }
+    }
+
+    /**
+     * ভয়েস প্যাক রেজলুশন। AUTO মোডে (ডিফল্ট) ইন্টারনেট থাকলে SecurePrefs.voiceEngineOnline,
+     * না থাকলে SecurePrefs.voiceEngineOffline — ইউজার অফলাইনে কোন প্যাক আর অনলাইনে
+     * কোনটা থাকবে তা নিজে নির্ধারণ করতে পারেন। নেট ছাড়া Gemini ইঞ্জিন অসম্ভব,
+     * তাই সেক্ষেত্রে বান্ডেলড অফলাইন TTS-এ নামানো হয়।
+     */
+    private fun resolveVoiceEngine(requested: String): String {
+        if (requested != SecurePrefs.VOICE_ENGINE_AUTO) return requested
+        val prefs = SecurePrefs(context)
+        val online = isInternetAvailable()
+        val picked = if (online) prefs.voiceEngineOnline else prefs.voiceEngineOffline
+        val isCloud = picked == SecurePrefs.VOICE_ENGINE_GEMINI_LITE || picked == SecurePrefs.VOICE_ENGINE_GEMINI_PRO
+        if (isCloud && !online) return SecurePrefs.VOICE_ENGINE_BUNDLED
+        return picked
+    }
+
+    private fun isInternetAvailable(): Boolean = try {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    } catch (_: Exception) {
+        true
     }
 
     /** Instant barge-in interruption while Ostad is speaking. */

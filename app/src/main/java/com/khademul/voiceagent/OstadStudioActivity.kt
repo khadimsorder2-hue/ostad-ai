@@ -57,7 +57,6 @@ class OstadStudioActivity : AppCompatActivity() {
         GradientDrawable().apply {
             cornerRadius = dp(radiusDp).toFloat()
             setColor(Color.parseColor(bgHex))
-            setStroke(dp(1), Color.parseColor(strokeHex))
         }
 
     private fun gradientBtn(startHex: String, endHex: String, radiusDp: Int = 14) =

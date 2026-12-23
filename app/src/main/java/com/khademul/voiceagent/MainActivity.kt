@@ -141,7 +141,6 @@ class MainActivity : AppCompatActivity(), AgentOrchestrator.Listener {
             pinUnlocked = true
         }
 
-        addPermissionButton()
         handleIncomingIntent(intent)
         handleAssist(intent)
         checkForAppUpdateQuietly()
@@ -156,59 +155,23 @@ class MainActivity : AppCompatActivity(), AgentOrchestrator.Listener {
         }
     }
 
-    private fun addPermissionButton() {
-        val d = resources.displayMetrics.density
-        val b = Button(this).apply {
-            text = "⚙ Permissions"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 30 * d
-                setColor(0xFF6C5CE7.toInt())
-            }
-            setPadding((16 * d).toInt(), 0, (16 * d).toInt(), 0)
-            setOnClickListener { startActivity(Intent(this@MainActivity, PermissionCenterActivity::class.java)) }
+    /**
+     * Intelligence Modules গ্রিডের শেষের টাইলগুলো — Studio / Permissions / Update
+     * (আগে এগুলো স্ক্রিনের ওপরে ভাসমান বাটন ছিল, এখন সরানো হয়েছে)।
+     */
+    private fun setupControlTileListeners() {
+        findViewById<View>(R.id.tileUpdateCenter).setOnClickListener {
+            HapticHelper.tick(this)
+            startActivity(Intent(this, UpdateCenterActivity::class.java))
         }
-        val studioBtn = Button(this).apply {
-            text = "✦ Studio v10"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 30 * d
-                setColor(0xFF0EA5E9.toInt())
-            }
-            setPadding((14 * d).toInt(), 0, (14 * d).toInt(), 0)
-            setOnClickListener { startActivity(Intent(this@MainActivity, OstadStudioActivity::class.java)) }
+        findViewById<View>(R.id.tilePermissionCenter).setOnClickListener {
+            HapticHelper.tick(this)
+            startActivity(Intent(this, PermissionCenterActivity::class.java))
         }
-        addContentView(
-            studioBtn,
-            android.widget.FrameLayout.LayoutParams(-2, (44 * d).toInt(), android.view.Gravity.BOTTOM or android.view.Gravity.START).apply {
-                setMargins((16 * d).toInt(), 0, 0, (96 * d).toInt())
-            }
-        )
-        addContentView(
-            b,
-            android.widget.FrameLayout.LayoutParams(-2, (44 * d).toInt(), android.view.Gravity.BOTTOM or android.view.Gravity.END).apply {
-                setMargins(0, 0, (16 * d).toInt(), (96 * d).toInt())
-            }
-        )
-        val updateBtn = Button(this).apply {
-            text = "⬆ Update"
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 30 * d
-                setColor(0xFF10B981.toInt())
-            }
-            setPadding((14 * d).toInt(), 0, (14 * d).toInt(), 0)
-            setOnClickListener { startActivity(Intent(this@MainActivity, UpdateCenterActivity::class.java)) }
+        findViewById<View>(R.id.tileStudio).setOnClickListener {
+            HapticHelper.tick(this)
+            startActivity(Intent(this, OstadStudioActivity::class.java))
         }
-        addContentView(
-            updateBtn,
-            android.widget.FrameLayout.LayoutParams(-2, (44 * d).toInt(), android.view.Gravity.BOTTOM or android.view.Gravity.END).apply {
-                setMargins(0, 0, (16 * d).toInt(), (148 * d).toInt())
-            }
-        )
     }
 
     /** স্টার্টআপে চুপচাপ নতুন রিলিজ চেক — পেলে বাংলা ডায়ালগে জানায়। */
@@ -427,6 +390,7 @@ class MainActivity : AppCompatActivity(), AgentOrchestrator.Listener {
                 putExtra("AUTO_VISION", true)
             })
         }
+        setupControlTileListeners()
     }
 
     private fun setupWebHub() {

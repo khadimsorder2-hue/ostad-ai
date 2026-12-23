@@ -30,6 +30,8 @@ class SecurePrefs(context: Context) {
         const val VOICE_ENGINE_GEMINI_PRO = "gemini-3.8-flash-tts"
         const val VOICE_ENGINE_DEVICE = "device-tts"
         const val VOICE_ENGINE_BUNDLED = "bundled-offline-tts"
+        /** Connectivity-aware mode: ইন্টারনেট থাকলে voiceEngineOnline, না থাকলে voiceEngineOffline। */
+        const val VOICE_ENGINE_AUTO = "auto-connectivity"
         const val PERSONA_CALM_GIRL = "girl_calm"
         const val PERSONA_CALM_BOY = "boy_calm"
     }
@@ -110,7 +112,11 @@ class SecurePrefs(context: Context) {
     var model: String get() = prefs.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL; set(v) = prefs.edit().putString("model", v).apply()
     var fastModel: String get() = prefs.getString("fast_model", FALLBACK_MODEL) ?: FALLBACK_MODEL; set(v) = prefs.edit().putString("fast_model", v).apply()
     var language: String get() = prefs.getString("lang", DEFAULT_LANG) ?: DEFAULT_LANG; set(v) = prefs.edit().putString("lang", v).apply()
-    var voiceEngine: String get() = prefs.getString("v_eng", VOICE_ENGINE_GEMINI_LITE) ?: VOICE_ENGINE_GEMINI_LITE; set(v) = prefs.edit().putString("v_eng", v).apply()
+    var voiceEngine: String get() = prefs.getString("v_eng", VOICE_ENGINE_AUTO) ?: VOICE_ENGINE_AUTO; set(v) = prefs.edit().putString("v_eng", v).apply()
+    /** ইন্টারনেট থাকলে যে ভয়েস ইঞ্জিন ব্যবহৃত হবে (ডিফল্ট: Gemini Lite হাই-কোয়ালিটি)। */
+    var voiceEngineOnline: String get() = prefs.getString("v_eng_online", VOICE_ENGINE_GEMINI_LITE) ?: VOICE_ENGINE_GEMINI_LITE; set(v) = prefs.edit().putString("v_eng_online", v).apply()
+    /** ইন্টারনেট না থাকলে যে ভয়েস প্যাক ব্যবহৃত হবে (ডিফল্ট: বান্ডেলড অফলাইন eSpeak TTS)। */
+    var voiceEngineOffline: String get() = prefs.getString("v_eng_offline", VOICE_ENGINE_BUNDLED) ?: VOICE_ENGINE_BUNDLED; set(v) = prefs.edit().putString("v_eng_offline", v).apply()
     var voicePersona: String get() = prefs.getString("v_per", PERSONA_CALM_GIRL) ?: PERSONA_CALM_GIRL; set(v) = prefs.edit().putString("v_per", v).apply()
     var sosContact: String get() = prefs.getString("sos_contact", "").orEmpty(); set(v) = prefs.edit().putString("sos_contact", v.trim()).apply()
     var customPersonality: String get() = prefs.getString("personality", "").orEmpty(); set(v) = prefs.edit().putString("personality", v.trim()).apply()

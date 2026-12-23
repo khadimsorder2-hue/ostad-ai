@@ -704,6 +704,42 @@
                     </LinearLayout>
                 </LinearLayout>
 
+                <!-- Row 6: Update Center + Permission Center (স্ক্রিনের ওপরের ফ্লোটিং বাটন থেকে সরিয়ে এখানে) -->
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:orientation="horizontal">
+                    <LinearLayout
+                        android:id="@+id/tileUpdateCenter"
+                        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="8dp" android:layout_weight="1"
+                        android:background="@drawable/bg_glass_card" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:padding="13dp">
+                        <ImageView android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/bg_icon_emerald" android:padding="7dp" android:src="@drawable/ic_feat_update" />
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_weight="1" android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Update" android:textColor="#F8FAFC" android:textSize="13sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="In-App Update" android:textColor="#64748B" android:textSize="10.5sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                    <LinearLayout
+                        android:id="@+id/tilePermissionCenter"
+                        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                        android:background="@drawable/bg_glass_card" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:padding="13dp">
+                        <ImageView android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/bg_icon_rose" android:padding="7dp" android:src="@drawable/ic_feat_shield" />
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_weight="1" android:orientation="vertical">
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Permission" android:textColor="#F8FAFC" android:textSize="13sp" android:textStyle="bold" />
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Access Center" android:textColor="#64748B" android:textSize="10.5sp" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Studio v10 (full width, module-এর শেষ আইটেম) -->
+                <LinearLayout
+                    android:id="@+id/tileStudio"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="16dp"
+                    android:background="@drawable/bg_glass_card_accent" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:padding="13dp">
+                    <ImageView android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/bg_icon_violet" android:padding="7dp" android:src="@drawable/ic_feat_studio" />
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Studio v10" android:textColor="#F8FAFC" android:textSize="13sp" android:textStyle="bold" />
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Control &amp; Customization" android:textColor="#64748B" android:textSize="10.5sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
                 <!-- LIVE AGENT EXECUTION TIMELINE / CONSOLE -->
                 <LinearLayout
                     android:layout_width="match_parent"
