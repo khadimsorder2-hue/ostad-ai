@@ -25,8 +25,11 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses & install platform 35 + build-tools 35.0.0
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            "platform-tools" "platforms;android-35" "build-tools;35.0.0" > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --list_installed | head -20 || true
 
       - name: Run All JUnit 4 Unit Tests
         run: gradle :app:testDebugUnitTest --no-daemon
