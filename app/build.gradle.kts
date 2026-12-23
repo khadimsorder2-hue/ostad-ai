@@ -12,8 +12,8 @@ android {
         applicationId = "com.khademul.voiceagent"
         minSdk = 24
         targetSdk = 35
-        versionCode = 22
-        versionName = "10.2"
+        versionCode = 23
+        versionName = "10.3"
     }
 
     // Dual-ABI Release Splits: produces ARM 32-bit (armeabi-v7a), ARM 64-bit (arm64-v8a),

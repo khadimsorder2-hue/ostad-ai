@@ -1,9 +1,16 @@
-# Ostad v10.2 — Autonomous Voice-First Android AI Agent
+# Ostad v10.3 — Autonomous Voice-First Android AI Agent
 
-Ostad v10.2 upgrades Ostad v9.1 into a modular, voice-first, autonomous Android AI agent engineered for native Kotlin performance and low-RAM 32-bit (`armeabi-v7a`) Android devices.
+Ostad v10.3 upgrades Ostad v9.1 into a modular, voice-first, autonomous Android AI agent engineered for native Kotlin performance and low-RAM 32-bit (`armeabi-v7a`) Android devices.
 
 ## Key Capabilities (v10.0)
 
+- **Honest Agent Brain (v10.3)**:
+  - **Interactive clarification loop**: `ASK_CONFIRM` no longer terminates the task — the orchestrator speaks the question, waits up to 30s on `pendingSteeringQueue` for a voice reply (`awaitingClarification` routes all bubble speech as an answer), then continues the SAME task with `USER_ANSWER` context. Silence ends with an explicit spoken timeout, never silent failure.
+  - **`TaskCompletionGate`**: DONE declarations are evidence-checked — messaging tasks require contact resolution + chat open + send action proof; unproven DONE is rejected once (reflection note to the model) and forced into an honest FAIL on the second attempt.
+  - **`LOOKUP_CONTACT` tool**: resolves a spoken person name to a phone number from device contacts (exact → contains → Levenshtein fuzzy), so messaging flows use deterministic numbers instead of blind WhatsApp UI search; CONTACT_NOT_FOUND triggers an ask, never an invented number.
+  - **Mandatory TTS on every terminal outcome** (FAIL/ERROR/TIMEOUT/OFFLINE/INCOMPLETE/ASK_TIMEOUT/CALL/SMS) — the agent always speaks what happened.
+  - **Brain prompt hardening**: never invent contacts; on blocked steps ASK or FAIL honestly; resume the same task from the user's spoken answer.
+- **UI Experience Refresh (v10.2)**:
 - **UI Experience Refresh (v10.2)**:
   - Update / Permission / Studio tiles now live at the end of the **INTELLIGENCE MODULES** grid on Home (the floating on-screen buttons were removed).
   - Fully border-free design — every card, button, input, chip, bubble and nav bar stroke stripped (14 drawables + 12 programmatic borders).

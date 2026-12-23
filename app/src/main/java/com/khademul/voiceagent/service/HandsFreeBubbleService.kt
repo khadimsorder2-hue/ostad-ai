@@ -578,6 +578,18 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         }
 
         if (AgentOrchestrator.isRunning) {
+            // v10.3: এজেন্ট প্রশ্ন করে উত্তরের অপেক্ষায় থাকলে সব কথা (হ্যাঁ/না/নাম) উত্তর হিসেবে যাবে
+            if (AgentOrchestrator.awaitingClarification) {
+                if (VOICE_STOP_PHRASE.containsMatchIn(trimmed)) {
+                    AgentOrchestrator.stop()
+                    showBubbleMessage("⏹ কাজ থামানো হয়েছে।")
+                } else {
+                    AgentOrchestrator.injectLiveSteering(trimmed)
+                    showBubbleMessage("💬 উত্তর নেওয়া হয়েছে: ${trimmed.take(48)}")
+                }
+                mainHandler.postDelayed({ resumeListening() }, 300)
+                return
+            }
             when (VoiceTurnManager.classifyDuringActiveTask(trimmed, AgentOrchestrator.isPaused)) {
                 VoiceTurnManager.MidTaskIntent.STOP_TASK -> {
                     AgentOrchestrator.stop()

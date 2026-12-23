@@ -11,6 +11,10 @@ import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 
 object ContactsHelper {
+    /** READ_CONTACTS পারমিশন আছে কিনা — LOOKUP_CONTACT টুলের স্পষ্ট এরর মেসেজের জন্য। */
+    fun canReadContacts(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
     /** Exact -> contains -> lightweight Levenshtein fuzzy matching for spoken names. */
     fun findPhoneNumber(context: Context, queryName: String): String? {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null

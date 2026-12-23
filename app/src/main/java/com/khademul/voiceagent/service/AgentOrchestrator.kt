@@ -26,6 +26,7 @@ import com.khademul.voiceagent.agent.RiskLevel
 import com.khademul.voiceagent.agent.SecurityGateway
 import com.khademul.voiceagent.agent.SpecialistRouter
 import com.khademul.voiceagent.agent.TaskPlanner
+import com.khademul.voiceagent.agent.TaskCompletionGate
 import com.khademul.voiceagent.agent.TaskStateTracker
 import com.khademul.voiceagent.agent.MacroTrajectoryCache
 import com.khademul.voiceagent.agent.OperationalPlaybookEngine
@@ -99,7 +100,24 @@ object AgentOrchestrator {
     @Volatile private var currentRefs: List<UiNodeRef> = emptyList()
     @Volatile var isPaused: Boolean = false
         private set
+    /** v10.3: এজেন্ট এখন ইউজারের উত্তরের অপেক্ষায় (ASK_CONFIRM লুপ) — বাবল সব কথা উত্তর হিসেবে পাঠাবে। */
+    @Volatile var awaitingClarification: Boolean = false
+        private set
     private val pendingSteeringQueue = java.util.concurrent.ConcurrentLinkedQueue<String>()
+
+    /** ASK_CONFIRM উত্তরের অপেক্ষার সর্বোচ্চ সময় (৩০ সেকেন্ড)। */
+    private const val ASK_TIMEOUT_MS = 30_000L
+
+    /** ASK_CONFIRM লুপ: pendingSteeringQueue থেকে ইউজারের উত্তর অপেক্ষা করে (ক্যান্সেল-সচেতন)। */
+    private suspend fun waitForUserAnswer(timeoutMs: Long): String? {
+        val start = SystemClock.elapsedRealtime()
+        while (SystemClock.elapsedRealtime() - start < timeoutMs) {
+            if (!isRunning) return null
+            pendingSteeringQueue.poll()?.let { return it }
+            delay(400L)
+        }
+        return null
+    }
 
     interface Listener {
         fun onStatus(status: String, badge: String)
@@ -298,8 +316,10 @@ object AgentOrchestrator {
             var stepCount = 0
             var planText = executionPlan.formatCompact()
             var progress = ""
-            val taskStartedAt = SystemClock.elapsedRealtime()
+            var taskStartedAt = SystemClock.elapsedRealtime()
             var apiFails = 0
+            var doneRejects = 0   // v10.3: কতবার ভুয়া DONE রিজেক্ট হয়েছে
+            var askRounds = 0     // v10.3: কতবার ইউজারকে প্রশ্ন করা হয়েছে
             loopDetector.reset()
             actionReflector.reset()
             taskNotetaker.clear()
@@ -337,6 +357,7 @@ object AgentOrchestrator {
                         finalSummary = "নিরাপত্তার জন্য ৪ মিনিট পর কাজটি থামানো হয়েছে। চেকপয়েন্ট সেভ করা হয়েছে।"
                         memoryDb.saveCheckpoint(executionPlan.id, command, executionPlan.toJson(), "PAUSED", executionPlan.riskLevel.name)
                         stateMachine.transitionTo(AgentState.FAILED, "Timeout")
+                        postAnswer(finalSummary, true, false)
                         break
                     }
                     if (!SystemControlHelper.isOnline(appContext)) {
@@ -406,7 +427,7 @@ object AgentOrchestrator {
                         val rec = ErrorRecoveryEngine.decideRecovery(ErrorCategory.LOOP_DETECTED, step)
                         finalStatus = "FAIL"; finalSummary = rec.userMessage
                         stateMachine.transitionTo(AgentState.FAILED, "Loop detected")
-                        postAnswer(finalSummary, prefs.autoSpeakEnabled, false)
+                        postAnswer(finalSummary, true, false)
                         break
                     } else if (screenLoopLevel == 1) {
                         toolOutputs.add("NOTE: screen unchanged. Refresh or try a different UI element/approach.")
@@ -459,7 +480,7 @@ object AgentOrchestrator {
                         finalStatus = "ERROR"
                         finalSummary = recovery.userMessage
                         stateMachine.transitionTo(AgentState.FAILED, errCat.name)
-                        postAnswer(finalSummary, false, false)
+                        postAnswer(finalSummary, true, false)
                         break
                     }
 
@@ -479,7 +500,7 @@ object AgentOrchestrator {
                         finalStatus = "FAIL"
                         finalSummary = "একই অ্যাকশন (${a.action}) বারবার পুনরাবৃত্তি হচ্ছিল, তাই নিরাপত্তার জন্য থামানো হয়েছে।"
                         stateMachine.transitionTo(AgentState.FAILED, "Tool call loop")
-                        postAnswer(finalSummary, prefs.autoSpeakEnabled, false)
+                        postAnswer(finalSummary, true, false)
                         break
                     }
 
@@ -520,14 +541,57 @@ object AgentOrchestrator {
 
                     when (a.action) {
                         "ASK_CONFIRM" -> {
-                            finalStatus = "CONFIRM"; finalSummary = a.text.ifBlank { a.reason }
-                            stateMachine.transitionTo(AgentState.WAITING_FOR_CONFIRMATION, finalSummary)
-                            chatHistory.addLast("U: $command\nA (waiting for confirmation): $finalSummary")
+                            // v10.3: ইন্টার‌্যাক্টিভ ক্লারিফিকেশন — প্রশ্ন বলে ইউজারের ভয়েস উত্তরের অপেক্ষা;
+                            // উত্তর পেলে একই টাস্ক চালু থাকে (আগে প্রশ্ন করলেই টাস্ক বন্ধ হয়ে যেত)
+                            val question = a.text.ifBlank { a.reason }.ifBlank { "আপনার কাছে কিছু জানতে চাই।" }
+                            stateMachine.transitionTo(AgentState.WAITING_FOR_CONFIRMATION, question)
+                            chatHistory.addLast("U: $command\nA (question to user): $question")
                             while (chatHistory.size > 6) chatHistory.removeFirst()
-                            postAnswer(finalSummary, prefs.autoSpeakEnabled, prefs.conversationMode)
-                            break
+                            askRounds++
+                            postAnswer(question, prefs.autoSpeakEnabled || prefs.conversationMode || origin == ExecutionOrigin.FLOATING_BUBBLE, true)
+                            postStatus("আপনার উত্তরের অপেক্ষায় — বলুন বা লিখুন (${ASK_TIMEOUT_MS / 1000} সেকেন্ড)", "ASK")
+                            awaitingClarification = true
+                            val answer = waitForUserAnswer(ASK_TIMEOUT_MS)
+                            awaitingClarification = false
+                            if (answer != null) {
+                                postLog("[ASK] User answered: ${answer.take(80)}")
+                                toolOutputs.add("USER_ANSWER: $answer")
+                                taskNotetaker.recordFact("user_answer", answer)
+                                chatHistory.addLast("U (answer): $answer")
+                                while (chatHistory.size > 6) chatHistory.removeFirst()
+                                lastReflectionNote = "The user answered your question: \"$answer\". Continue the SAME task using this answer; never invent data the user did not give."
+                                postStatus("উত্তর পাওয়া গেছে — একই কাজ চালু", "AGENT")
+                                continue
+                            }
+                            if (askRounds >= 2) {
+                                finalStatus = "ASK_TIMEOUT"
+                                finalSummary = "আপনার উত্তর পাওয়া যায়নি, তাই কাজটি থামিয়ে দিয়েছি। আমার প্রশ্ন ছিল: $question — চাইলে আবার কমান্ড দিন।"
+                                stateMachine.transitionTo(AgentState.FAILED, "Ask timeout")
+                                postAnswer(finalSummary, true, false)
+                                break
+                            }
+                            toolOutputs.add("ASK_TIMEOUT: user did not answer within ${ASK_TIMEOUT_MS / 1000}s.")
+                            lastReflectionNote = "User did not answer. If the task cannot proceed without the answer, ASK_CONFIRM once more or FAIL honestly with the exact blocker — never pretend success."
+                            continue
                         }
                         "DONE" -> {
+                            // v10.3 Honest-Completion Gate: প্রমাণ ছাড়া DONE গ্রহণ নয় — ভুয়া "টাস্ক কমপ্লিট" বন্ধ
+                            val gate = TaskCompletionGate.evaluate(command, toolOutputs, doneRejects, stepCount)
+                            if (gate.first == TaskCompletionGate.Decision.REJECT && doneRejects < 1) {
+                                doneRejects++
+                                postLog("[DONE-GATE] ${gate.second.take(140)}")
+                                toolOutputs.add("DONE_REJECTED: ${gate.second}")
+                                lastReflectionNote = "${gate.second} NEVER claim DONE without on-screen or tool proof."
+                                postStatus("যাচাই চলছে — সফল হওয়ার প্রমাণ পাইনি", "VERIFY")
+                                continue
+                            }
+                            if (gate.first == TaskCompletionGate.Decision.REJECT) {
+                                finalStatus = "FAIL"
+                                finalSummary = "কাজটি সত্যিই সম্পন্ন হয়েছে কিনা যাচাই করা যায়নি, তাই সফল ঘোষণা করছি না। ${gate.second.take(180)}"
+                                stateMachine.transitionTo(AgentState.FAILED, "Unverified completion")
+                                postAnswer(finalSummary, true, false)
+                                break
+                            }
                             finalStatus = "DONE"; finalSummary = a.answer.ifBlank { a.reason.ifBlank { "কাজ সম্পন্ন হয়েছে।" } }
                             stateMachine.transitionTo(AgentState.COMPLETED, "Verified done")
                             memoryDb.clearCheckpoint(executionPlan.id)
@@ -611,7 +675,7 @@ object AgentOrchestrator {
                                 finalStatus = if (execResult.status == ExecutionStatus.FAILED) "FAIL" else "DONE"
                                 finalSummary = execResult.output
                                 stateMachine.transitionTo(if (finalStatus == "DONE") AgentState.COMPLETED else AgentState.FAILED, finalSummary)
-                                postAnswer(finalSummary, prefs.autoSpeakEnabled, false)
+                                postAnswer(finalSummary, true, false)
                                 break
                             }
                         }
@@ -619,7 +683,7 @@ object AgentOrchestrator {
                 }
                 if (finalStatus == "INCOMPLETE") {
                     stateMachine.transitionTo(AgentState.FAILED, "Max steps reached")
-                    postAnswer(finalSummary, false, false)
+                    postAnswer(finalSummary, true, false)
                 }
             } finally {
                 if (!isActive) { finalStatus = "STOPPED"; finalSummary = "Stopped." }
@@ -692,6 +756,19 @@ object AgentOrchestrator {
         reg.register(ToolSpec("WHATSAPP_SEND", "Draft WhatsApp message", mapOf("phone_number" to "contact", "text" to "message"),
             riskLevel = RiskLevel.HIGH,
             executor = { val ok = AppLauncher.openWhatsAppChatWithMessage(appContext, it.optString("phone_number"), it.optString("text")); delay(2000); if (ok) "WhatsApp chat opened" else "ERR: Contact/WhatsApp missing" }))
+
+        // v10.3: নাম থেকে ডিভাইস-কনটাক্ট রেজলভ — মেসেজিং টাস্কে অন্ধ WhatsApp-সার্চের বদলে নির্ভরযোগ্য পথ
+        reg.register(ToolSpec("LOOKUP_CONTACT", "Resolve a person's name to a phone number from device contacts (fuzzy match)", mapOf("text" to "contact name"),
+            executor = { args ->
+                val q = args.optString("text").trim()
+                if (q.isEmpty()) "ERR: contact name required"
+                else if (!ContactsHelper.canReadContacts(appContext)) "ERR: READ_CONTACTS permission missing — Permission Center থেকে Contacts চালু করুন, নাহলে ASK_CONFIRM দিয়ে ইউজারের কাছে সরাসরি নম্বর চান"
+                else {
+                    val num = ContactsHelper.findPhoneNumber(appContext, q)
+                    if (num == null) "CONTACT_NOT_FOUND: no device contact matching '$q' — ASK_CONFIRM দিয়ে ইউজারকে সঠিক নাম/নম্বর জিজ্ঞেস করুন; নিজে বানিয়ে নেবেন না"
+                    else "CONTACT_FOUND: '$q' → $num — WHATSAPP_SEND/CALL/SEND_SMS এ phone_number=$num ব্যবহার করুন"
+                }
+            }))
 
         reg.register(ToolSpec("SHARE_TEXT", "Open Android share sheet", mapOf("text" to "text"),
             executor = { if (AppLauncher.shareText(appContext, it.optString("text"))) "Share sheet opened" else "ERR: Share failed" }))
@@ -921,6 +998,7 @@ object AgentOrchestrator {
 
     fun stop() {
         isPaused = false
+        awaitingClarification = false
         pendingSteeringQueue.clear()
         DeepTaskRouter.stop()
         activeJob?.cancel()
