@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- In-App Update: downloaded APK lives in internal files/updates/ -->
+<paths>
+    <files-path
+        name="ostad_updates"
+        path="updates/" />
+</paths>

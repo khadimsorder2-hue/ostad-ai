@@ -1,0 +1,126 @@
+name: Build & Sign Ostad v10.1 Release APKs (ARM 32-bit + ARM 64-bit)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-test-sign:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Run All JUnit 4 Unit Tests
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      - name: Run Android Lint
+        run: gradle :app:lintDebug --no-daemon
+        continue-on-error: true
+
+      - name: Build Release APKs (armeabi-v7a + arm64-v8a + universal, R8 minified)
+        run: gradle :app:assembleRelease --no-daemon
+
+      - name: Prepare Release Keystore (committed / GitHub Secret / Ephemeral)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > ostad-release.keystore
+            echo "KS_PASS=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KS_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASS=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "SIGN_MODE=production-secret" >> "$GITHUB_ENV"
+          elif [ -f signing/ostad-release.keystore ]; then
+            # Committed release keystore — keeps signatures stable across CI builds so
+            # In-App Updates install over previously signed versions.
+            cp signing/ostad-release.keystore ostad-release.keystore
+            echo "KS_PASS=ostad10release" >> "$GITHUB_ENV"
+            echo "KS_ALIAS=ostadsky" >> "$GITHUB_ENV"
+            echo "KEY_PASS=ostad10release" >> "$GITHUB_ENV"
+            echo "SIGN_MODE=committed-release" >> "$GITHUB_ENV"
+          else
+            echo "::warning::KEYSTORE_BASE64 secret not set and signing/ostad-release.keystore missing — generating a fresh release signing keystore for installable APKs. Set KEYSTORE_BASE64/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD secrets for permanent Play/update signing."
+            keytool -genkeypair -v \
+              -keystore ostad-release.keystore \
+              -alias ostadsky \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass ostad10release -keypass ostad10release \
+              -dname "CN=Ostad v10.0, OU=Mobile, O=Ostad, C=BD"
+            echo "KS_PASS=ostad10release" >> "$GITHUB_ENV"
+            echo "KS_ALIAS=ostadsky" >> "$GITHUB_ENV"
+            echo "KEY_PASS=ostad10release" >> "$GITHUB_ENV"
+            echo "SIGN_MODE=ephemeral-release" >> "$GITHUB_ENV"
+          fi
+
+      - name: Zipalign, Sign (v1+v2+v3) & Verify All ARM32/ARM64 Release APKs
+        run: |
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          mkdir -p signed_apks
+          for apk in app/build/outputs/apk/release/*-release-unsigned.apk; do
+            base=$(basename "$apk" -release-unsigned.apk)
+            aligned="signed_apks/${base}-aligned.apk"
+            signed="signed_apks/Ostad-v10.1-${base#app-}-release-signed.apk"
+            "$BUILD_TOOLS/zipalign" -f -p 4 "$apk" "$aligned"
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks ostad-release.keystore \
+              --ks-pass "pass:$KS_PASS" \
+              --ks-key-alias "$KS_ALIAS" \
+              --key-pass "pass:$KEY_PASS" \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out "$signed" \
+              "$aligned"
+            "$BUILD_TOOLS/apksigner" verify --verbose "$signed"
+            rm -f "$aligned"
+          done
+          rm -f ostad-release.keystore
+          ls -lh signed_apks/
+
+      - name: Upload Signed ARM 32-bit Release APK (armeabi-v7a)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ostad-v10.1-ARM32-armeabi-v7a-release-signed
+          path: signed_apks/*armeabi-v7a*signed.apk
+
+      - name: Upload Signed ARM 64-bit Release APK (arm64-v8a)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ostad-v10.1-ARM64-arm64-v8a-release-signed
+          path: signed_apks/*arm64-v8a*signed.apk
+
+      - name: Upload Signed Universal Release APK (ARM32 + ARM64)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ostad-v10.1-Universal-release-signed
+          path: signed_apks/*universal*signed.apk
+
+      - name: Upload Unit Test & Lint Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ostad-v10.1-verification-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.html

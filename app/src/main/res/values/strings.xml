@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ওস্তাদ</string>
+    <string name="accessibility_service_description">ওস্তাদ ভয়েস অটোমেশন ও স্মার্ট স্ক্রিন অ্যাকশন সার্ভিস। সব ডেটা ফোনেই থাকে।</string>
+    <string name="notif_service_label">ওস্তাদ Smart Notifications</string>
+    <string name="accessibility_label">ওস্তাদ Agent</string>
+    <string name="accessibility_description">ওস্তাদ ভয়েস অটোমেশন ও স্মার্ট স্ক্রিন অ্যাকশন সার্ভিস। সব ডেটা ফোনেই থাকে।</string>
+    <string name="notif_listener_label">ওস্তাদ Smart Notifications</string>
+    <string name="shortcut_voice_short">ভয়েস কমান্ড</string>
+    <string name="shortcut_voice_long">ওস্তাদ ভয়েস কমান্ড</string>
+    <string name="shortcut_handsfree_short">হ্যান্ডস-ফ্রি</string>
+    <string name="shortcut_handsfree_long">হ্যান্ডস-ফ্রি বাবল মোড</string>
+    <string name="shortcut_chat_short">AI স্টুডিও</string>
+    <string name="shortcut_chat_long">ওস্তাদ AI চ্যাট স্টুডিও</string>
+    <string name="shortcut_perms_short">পারমিশন</string>
+    <string name="shortcut_perms_long">অ্যাসিস্ট্যান্ট ও পারমিশন</string>
+</resources>

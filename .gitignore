@@ -1,0 +1,17 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/app/build
+/captures
+*.apk
+*.aab
+*.jks
+*.keystore
+
+ostad-release.keystore
+!/signing/ostad-release.keystore
+*.idsig
+/signed_apks/

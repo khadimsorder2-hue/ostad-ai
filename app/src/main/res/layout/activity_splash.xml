@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/splashRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_splash_obsidian_aurora">
+
+    <!-- Centered floating emblem & wordmark (TeleCloud Obsidian-Aurora zero-box style) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="28dp"
+        android:paddingBottom="36dp">
+
+        <FrameLayout
+            android:id="@+id/splashOrbContainer"
+            android:layout_width="210dp"
+            android:layout_height="210dp">
+
+            <View
+                android:id="@+id/splashAuroraGlow"
+                android:layout_width="210dp"
+                android:layout_height="210dp"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_splash_orb_glow" />
+
+            <com.khademul.voiceagent.ui.OstadVoiceOrbView
+                android:id="@+id/splashVoiceOrb"
+                android:layout_width="136dp"
+                android:layout_height="136dp"
+                android:layout_gravity="center" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/tvSplashBrand"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:letterSpacing="0.28"
+            android:text="OSTAD"
+            android:textColor="#F8FAFC"
+            android:textSize="34sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvSplashTagline"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:letterSpacing="0.16"
+            android:text="AUTONOMOUS VOICE AI AGENT"
+            android:textColor="#22D3EE"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvSplashVersion"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_btn_secondary"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="4dp"
+            android:text="v10.0  •  OBSIDIAN AURORA"
+            android:textColor="#94A3B8"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
+
+        <!-- Sleek indeterminate-style animated shimmer progress bar -->
+        <FrameLayout
+            android:id="@+id/splashProgressTrack"
+            android:layout_width="180dp"
+            android:layout_height="4dp"
+            android:layout_marginTop="28dp"
+            android:background="@drawable/bg_splash_progress_track">
+
+            <View
+                android:id="@+id/splashProgressFill"
+                android:layout_width="18dp"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_splash_progress_fill" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/tvSplashStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="ভয়েস ও স্ক্রিন এজেন্ট প্রস্তুত হচ্ছে…"
+            android:textColor="#64748B"
+            android:textSize="11.5sp" />
+    </LinearLayout>
+
+    <!-- TeleCloud / SKStream signature developer credit footer (zero-box) -->
+    <LinearLayout
+        android:id="@+id/splashFooter"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingBottom="30dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.22"
+            android:text="DEVELOPED BY"
+            android:textColor="#475569"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:letterSpacing="0.06"
+            android:text="Md Khademul Islam"
+            android:textColor="#CBD5E1"
+            android:textSize="13.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+</FrameLayout>

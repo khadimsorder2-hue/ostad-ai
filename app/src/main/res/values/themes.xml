@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OstadSky" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:statusBarColor">#040711</item>
+        <item name="android:navigationBarColor">#060B18</item>
+        <item name="android:windowBackground">#040711</item>
+        <item name="colorPrimary">#6366F1</item>
+        <item name="colorPrimaryDark">#040711</item>
+        <item name="colorAccent">#22D3EE</item>
+        <item name="android:textColorPrimary">#F8FAFC</item>
+        <item name="android:textColorSecondary">#94A3B8</item>
+        <item name="android:textColorHint">#64748B</item>
+    </style>
+</resources>

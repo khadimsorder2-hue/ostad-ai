@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="ostad_voice"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_btn_speak_now"
+        android:shortcutShortLabel="@string/shortcut_voice_short"
+        android:shortcutLongLabel="@string/shortcut_voice_long">
+        <intent
+            android:action="android.intent.action.VOICE_COMMAND"
+            android:targetPackage="com.khademul.voiceagent"
+            android:targetClass="com.khademul.voiceagent.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="ostad_hands_free"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_compass"
+        android:shortcutShortLabel="@string/shortcut_handsfree_short"
+        android:shortcutLongLabel="@string/shortcut_handsfree_long">
+        <intent
+            android:action="com.khademul.voiceagent.ACTION_SHORTCUT_HANDSFREE"
+            android:targetPackage="com.khademul.voiceagent"
+            android:targetClass="com.khademul.voiceagent.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="ostad_ai_chat"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_dialog_email"
+        android:shortcutShortLabel="@string/shortcut_chat_short"
+        android:shortcutLongLabel="@string/shortcut_chat_long">
+        <intent
+            android:action="com.khademul.voiceagent.ACTION_SHORTCUT_CHAT"
+            android:targetPackage="com.khademul.voiceagent"
+            android:targetClass="com.khademul.voiceagent.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="ostad_permissions"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_manage"
+        android:shortcutShortLabel="@string/shortcut_perms_short"
+        android:shortcutLongLabel="@string/shortcut_perms_long">
+        <intent
+            android:action="com.khademul.voiceagent.ACTION_SHORTCUT_PERMS"
+            android:targetPackage="com.khademul.voiceagent"
+            android:targetClass="com.khademul.voiceagent.MainActivity" />
+    </shortcut>
+</shortcuts>

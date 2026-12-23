@@ -1,0 +1,54 @@
+# Ostad v10.0 — Autonomous Voice-First Android AI Agent
+
+Ostad v10.0 upgrades Ostad v9.1 into a modular, voice-first, autonomous Android AI agent engineered for native Kotlin performance and low-RAM 32-bit (`armeabi-v7a`) Android devices.
+
+## Key Capabilities (v10.0)
+
+- **Modular Autonomous Brain (`agent/`)**:
+  - `AgentStateMachine` (11 synchronized lifecycle-safe states: `IDLE`, `LISTENING`, `THINKING`, `PLANNING`, `WAITING_FOR_CONFIRMATION`, `EXECUTING`, `VERIFYING`, `RECOVERING`, `COMPLETED`, `FAILED`, `CANCELLED`).
+  - `SecurityGateway` (unified `LOW`/`MEDIUM`/`HIGH` risk classifier and single-use 2-minute confirmation tokens across Main UI, Chat, Voice, Wake Word, Floating Bubble, Accessibility, Background, and Scheduled routes).
+  - `ToolRegistry` & `ToolDispatcher` (dynamic schema-validated tool registry with 50+ tools, per-tool timeouts, verification hooks, and execution telemetry).
+  - `TaskPlanner` (multi-step planning with resumable SQLite JSON checkpoints and `canSafelyAutoResume()` safety guard).
+  - `ErrorRecoveryEngine` & `VerificationEngine` (categorized error handling, exponential backoff, non-idempotent high-risk retry guard, and post-action UI verification).
+  - `SpecialistRouter` (8 lightweight in-process specialist profiles: Research, Android Control, Browser, Communication, File Manager, Productivity, Memory, Diagnostic).
+- **Hands-Free Voice & Offline Speech**:
+  - Barge-in speech interruption across `MainActivity`, `AiChatActivity`, and `HandsFreeBubbleService`.
+  - Shared `VoicePlayer` with pending-init speech queue and reading speed support.
+  - Crash-safe `OstadOfflineTts` (`libostad_espeak.so` + bundled `espeak-ng-data`) with `Throwable` JNI guard and main-thread callback dispatch.
+  - Android 14+ compliant `OstadWakeWordService` with configurable wake phrase, exponential backoff, and notification Stop action.
+- **UI Automation, Research & Offline Intelligence**:
+  - `AgentAccessibilityService` with password-field protection, coroutine cancellation guards, double-click, drag, and foreground package awareness.
+  - `ResearchAgent` (native `HttpURLConnection` web research + DuckDuckGo Lite + prompt-injection isolation) and `FileReaderHelper` (TXT, MD, CSV, JSON, XML, DOCX, basic PDF).
+  - `LocalMemoryDb` v3 singleton with `long_term_memory`, `voice_history`, `research_notes`, `task_checkpoints`, `execution_analytics`, and `reminders` tables.
+  - AES-256-GCM encrypted API keys and App PIN (`SecurePrefs`).
+- **In-App Update Center (`UpdateCenterActivity` + `util/AppUpdateManager`)** (new in v10.1):
+  - Startup auto-check against the GitHub Release of `khadimsorder2-hue/ostad-ai` (`releases/latest`), plus a floating **⬆ Update** button on Home and a dedicated **আপডেট সেন্টার** screen.
+  - Full update info card: latest vs current version (versionName + versionCode), APK size, publish date and the Bangla release-note changelog.
+  - **Install permission is requested BEFORE any download starts** — `REQUEST_INSTALL_PACKAGES` ("Install unknown apps" via `ACTION_MANAGE_UNKNOWN_APP_SOURCES`); when the user returns from Settings the download starts automatically.
+  - Live download progress (percent, MB downloaded / total MB, speed) with cancel support, saved to internal `files/updates/` (no storage permission needed) and served to the system installer through `FileProvider`.
+  - **Install Now** button prompts `ACTION_INSTALL_PACKAGE` for the downloaded APK; ABI-aware asset pick (armeabi-v7a / arm64-v8a) with universal fallback.
+  - Machine-readable release metadata line `__OSTAD_META__ {"versionCode":21,"versionName":"10.1"}` in the release body drives version comparison; covered by `AppUpdateManagerTest`.
+
+## Build & Verification
+
+### GitHub Actions CI/CD (Recommended)
+Push to `main`/`master` or trigger **Build & Verify Ostad v10.0 Autonomous APK (ARMv7 32-bit)** manually in GitHub Actions. The workflow runs:
+1. `gradle :app:testDebugUnitTest --no-daemon`
+2. `gradle :app:lintDebug --no-daemon`
+3. `gradle :app:assembleDebug --no-daemon`
+4. `gradle :app:assembleRelease --no-daemon` (plus `zipalign` + `apksigner` v1/v2/v3 signing if `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` secrets are set)
+
+### Local Build (JDK 17 + Android SDK 35)
+```bash
+gradle :app:testDebugUnitTest :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Release Signing (important for In-App Updates)
+Android only installs an update over an existing app when the APK signatures match. This repo commits a release keystore at `signing/ostad-release.keystore` so every build (local + CI) signs with the same key:
+- Keystore: `signing/ostad-release.keystore` • Alias: `ostadsky` • Store/Key password: `ostad10release`
+- Local signing (same steps as CI): `zipalign -f -p 4 <unsigned.apk> <aligned.apk>` then `apksigner sign --ks signing/ostad-release.keystore --ks-pass pass:ostad10release --ks-key-alias ostadsky ...` (v1+v2+v3)
+- ⚠️ The keystore is committed deliberately for personal signature continuity (hobby distribution). For Play Store or higher security, rotate to `KEYSTORE_BASE64` GitHub secrets and remove the file.
+- For a new release: bump `versionCode`/`versionName` in `app/build.gradle.kts`, publish a GitHub Release tagged `v<versionName>`, name APK assets `Ostad-v<version>-vc<versionCode>-{universal|armeabi-v7a|arm64-v8a}.apk`, and add the `__OSTAD_META__ {"versionCode":N,"versionName":"X.Y"}` line at the end of the release notes (the In-App Updater parses it; it is stripped from the visible changelog).
+
+See `docs/OSTAD_V10_MASTER_REPORT.md` for the full audit report, bug fixes, architecture breakdown, acceptance matrix, and Android OS limitations.
