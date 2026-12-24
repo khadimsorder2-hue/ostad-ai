@@ -22,7 +22,7 @@ class FloatingStopPill(private val context: Context) {
             gravity = Gravity.TOP or Gravity.END; x = 24; y = 140
         }
         pill = TextView(context).apply {
-            text = "STOP ওস্তাদ"; setTextColor(Color.WHITE); textSize = 11f; setPadding(28, 16, 28, 16)
+            text = "STOP ওস্তাদ"; setTextColor(Color.WHITE); textSize = 12f; setPadding(28, 16, 28, 16)
             background = GradientDrawable().apply { setColor(Color.parseColor("#E53935")); cornerRadius = 48f }
             setOnClickListener { onStopClicked() }
         }

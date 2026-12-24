@@ -122,7 +122,7 @@ class FloatingOstadBubble(private val context: Context) {
     private fun makeChip(label: String, onClick: () -> Unit): TextView {
         return TextView(context).apply {
             text = label
-            textSize = 11f
+            textSize = 12f
             setTextColor(Color.parseColor("#E6EAF2"))
             setPadding(18, 10, 18, 10)
             setOnClickListener { onClick() }

@@ -208,7 +208,7 @@ class WebHubActivity : AppCompatActivity() {
         for (sc in WebControlBridge.SITE_SHORTCUTS) {
             val btn = Button(this).apply {
                 text = sc.label
-                textSize = 11f
+                textSize = 12f
                 isAllCaps = false
                 setTextColor(Color.parseColor("#E2E8F0"))
                 setPadding(dp(10), dp(4), dp(10), dp(4))

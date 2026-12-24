@@ -152,7 +152,7 @@ class UpdateCenterActivity : AppCompatActivity() {
 
         root.addView(TextView(this).apply {
             text = "ℹ️ ইনস্টলের সময় সিস্টেম চাইলে \"এই সোর্স থেকে ইনস্টল করতে দিন\" অনুমতিটি চালু করে দিন — এটি আপনার ডাউনলোড করা ওস্তাদ আপডেট ইনস্টল করার জন্যই লাগে।"
-            textSize = 11f
+            textSize = 12f
             setTextColor(Color.parseColor("#64748B"))
             setPadding(0, (10 * d).toInt(), 0, 0)
         })

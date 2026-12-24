@@ -637,7 +637,7 @@ class MainActivity : AppCompatActivity(), AgentOrchestrator.Listener {
         if (keys.isEmpty()) {
             box.addView(TextView(this).apply {
                 text = "কোনো API Key যোগ করা নেই — উপরের '＋ Add Key' বাটনে ট্যাপ করুন।"
-                textSize = 11.5f
+                textSize = 12f
                 setTextColor(Color.parseColor("#64748B"))
                 setPadding(0, 4, 0, 4)
             })
@@ -817,6 +817,12 @@ class MainActivity : AppCompatActivity(), AgentOrchestrator.Listener {
         tvPermStatus.text = "Assist ${yn(asst)}  •  Access ${yn(acc)}  •  Overlay ${yn(ov)}  •  Notif ${yn(notif)}  •  DND ${yn(dnd)}  •  Battery ${yn(bat)}"
     }
 
+    /** Text from outside may carry hidden instructions: show it, run only when the user taps send. */
+    private fun prefillUntrusted(text: String) {
+        etCommand.setText(text)
+        Toast.makeText(this, "লেখাটি দেখে নিয়ে পাঠান বাটন চাপুন", Toast.LENGTH_LONG).show()
+    }
+
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
         when (intent.action) {
@@ -835,7 +841,7 @@ class MainActivity : AppCompatActivity(), AgentOrchestrator.Listener {
         }
         val webTranslate = intent.getStringExtra("WEB_PAGE_TRANSLATE_TEXT")
         if (!webTranslate.isNullOrBlank()) {
-            runCommandWithGuard("এই ওয়েব পেজের লেখাটি পরিষ্কার বাংলা ও ইংরেজিতে সারসংক্ষেপ ও অনুবাদ করো:\n$webTranslate", ExecutionOrigin.MAIN_UI)
+            prefillUntrusted("এই ওয়েব পেজের লেখাটি পরিষ্কার বাংলা ও ইংরেজিতে সারসংক্ষেপ ও অনুবাদ করো:\n$webTranslate")
             return
         }
         if (intent.getBooleanExtra("AUTO_START_VOICE", false)) {
@@ -843,13 +849,11 @@ class MainActivity : AppCompatActivity(), AgentOrchestrator.Listener {
         }
         intent.getStringExtra("WEB_PAGE_SUMMARY_TEXT")?.takeIf { it.isNotBlank() }?.let { txt ->
             val cmd = "এই ওয়েব পেজের লেখাটি সংক্ষেপে বাংলায় সামারি করে শোনাও: $txt"
-            etCommand.setText(cmd)
-            runCommandWithGuard(cmd)
+            prefillUntrusted(cmd)
         }
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let { shared ->
-                etCommand.setText(shared)
-                runCommandWithGuard("এই লেখাটি সংক্ষেপে বাংলায় বুঝিয়ে বলো: $shared")
+                prefillUntrusted("এই লেখাটি সংক্ষেপে বাংলায় বুঝিয়ে বলো: $shared")
             }
         }
     }

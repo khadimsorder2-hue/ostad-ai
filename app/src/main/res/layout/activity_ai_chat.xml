@@ -44,13 +44,13 @@
                     android:layout_marginTop="2dp"
                     android:text="প্রিমিয়াম AI • চ্যাট • অনুবাদ • ভিশন"
                     android:textColor="#38BDF8"
-                    android:textSize="11.5sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/btnClearChat"
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
+                android:layout_height="48dp"
                 android:background="@drawable/bg_btn_ghost"
                 android:clickable="true"
                 android:focusable="true"
@@ -59,7 +59,7 @@
                 android:paddingEnd="12dp"
                 android:text="ক্লিয়ার"
                 android:textColor="#F87171"
-                android:textSize="11.5sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -78,7 +78,7 @@
                 <TextView
                     android:id="@+id/chipModeChat"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_btn_primary"
                     android:clickable="true"
@@ -88,13 +88,13 @@
                     android:paddingEnd="12dp"
                     android:text="💬 চ্যাট"
                     android:textColor="#FFFFFF"
-                    android:textSize="11.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/chipModeTranslate"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_chip"
                     android:clickable="true"
@@ -104,12 +104,12 @@
                     android:paddingEnd="12dp"
                     android:text="🌐 অনুবাদ"
                     android:textColor="#CBD5E1"
-                    android:textSize="11.5sp" />
+                    android:textSize="12sp" />
 
                 <TextView
                     android:id="@+id/btnLangToggle"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_chip"
                     android:clickable="true"
@@ -119,13 +119,13 @@
                     android:paddingEnd="12dp"
                     android:text="BN ⇄ EN"
                     android:textColor="#38BDF8"
-                    android:textSize="11.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnVisionAsk"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_chip"
                     android:clickable="true"
@@ -135,13 +135,13 @@
                     android:paddingEnd="12dp"
                     android:text="👁 ভিশন"
                     android:textColor="#C084FC"
-                    android:textSize="11.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnVoiceLoop"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_btn_teal"
                     android:clickable="true"
@@ -151,13 +151,13 @@
                     android:paddingEnd="12dp"
                     android:text="🎙 লুপ"
                     android:textColor="#FFFFFF"
-                    android:textSize="11.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnLoopStop"
                     android:layout_width="wrap_content"
-                    android:layout_height="34dp"
+                    android:layout_height="48dp"
                     android:background="@drawable/bg_btn_danger"
                     android:clickable="true"
                     android:focusable="true"
@@ -166,7 +166,7 @@
                     android:paddingEnd="12dp"
                     android:text="⏹ স্টপ"
                     android:textColor="#FFFFFF"
-                    android:textSize="11.5sp"
+                    android:textSize="12sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
             </LinearLayout>
@@ -205,13 +205,13 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal">
-            <TextView android:id="@+id/vcDescribe" android:layout_width="wrap_content" android:layout_height="34dp" android:layout_marginEnd="6dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="🖼 বর্ণনা" android:textColor="#E2E8F0" android:textSize="11.5sp" />
-            <TextView android:id="@+id/vcRead" android:layout_width="wrap_content" android:layout_height="34dp" android:layout_marginEnd="6dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="📖 পড়ে দাও" android:textColor="#E2E8F0" android:textSize="11.5sp" />
-            <TextView android:id="@+id/vcTranslate" android:layout_width="wrap_content" android:layout_height="34dp" android:layout_marginEnd="6dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="🌐 অনুবাদ" android:textColor="#E2E8F0" android:textSize="11.5sp" />
-            <TextView android:id="@+id/vcSummary" android:layout_width="wrap_content" android:layout_height="34dp" android:layout_marginEnd="6dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="📝 সামারি" android:textColor="#E2E8F0" android:textSize="11.5sp" />
-            <TextView android:id="@+id/vcPhone" android:layout_width="wrap_content" android:layout_height="34dp" android:layout_marginEnd="6dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="📞 নম্বর ধরো" android:textColor="#34D399" android:textSize="11.5sp" />
-            <TextView android:id="@+id/vcOtp" android:layout_width="wrap_content" android:layout_height="34dp" android:layout_marginEnd="6dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="🔢 OTP কপি" android:textColor="#FBBF24" android:textSize="11.5sp" />
-            <TextView android:id="@+id/vcShot" android:layout_width="wrap_content" android:layout_height="34dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="💾 স্ক্রিনশট সেভ" android:textColor="#38BDF8" android:textSize="11.5sp" />
+            <TextView android:id="@+id/vcDescribe" android:layout_width="wrap_content" android:layout_height="48dp" android:layout_marginEnd="6dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="🖼 বর্ণনা" android:textColor="#E2E8F0" android:textSize="12sp" />
+            <TextView android:id="@+id/vcRead" android:layout_width="wrap_content" android:layout_height="48dp" android:layout_marginEnd="6dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="📖 পড়ে দাও" android:textColor="#E2E8F0" android:textSize="12sp" />
+            <TextView android:id="@+id/vcTranslate" android:layout_width="wrap_content" android:layout_height="48dp" android:layout_marginEnd="6dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="🌐 অনুবাদ" android:textColor="#E2E8F0" android:textSize="12sp" />
+            <TextView android:id="@+id/vcSummary" android:layout_width="wrap_content" android:layout_height="48dp" android:layout_marginEnd="6dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="📝 সামারি" android:textColor="#E2E8F0" android:textSize="12sp" />
+            <TextView android:id="@+id/vcPhone" android:layout_width="wrap_content" android:layout_height="48dp" android:layout_marginEnd="6dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="📞 নম্বর ধরো" android:textColor="#34D399" android:textSize="12sp" />
+            <TextView android:id="@+id/vcOtp" android:layout_width="wrap_content" android:layout_height="48dp" android:layout_marginEnd="6dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="🔢 OTP কপি" android:textColor="#FBBF24" android:textSize="12sp" />
+            <TextView android:id="@+id/vcShot" android:layout_width="wrap_content" android:layout_height="48dp" android:background="@drawable/bg_chip" android:clickable="true" android:focusable="true" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:text="💾 স্ক্রিনশট সেভ" android:textColor="#38BDF8" android:textSize="12sp" />
         </LinearLayout>
     </HorizontalScrollView>
 
@@ -271,7 +271,7 @@
             <FrameLayout
                 android:id="@+id/btnChatMic"
                 android:layout_width="42dp"
-                android:layout_height="42dp"
+                android:layout_height="48dp"
                 android:background="@drawable/bg_btn_teal"
                 android:clickable="true"
                 android:focusable="true">
@@ -295,13 +295,13 @@
                 android:paddingStart="12dp"
                 android:paddingEnd="10dp"
                 android:textColor="#F8FAFC"
-                android:textColorHint="#64748B"
+                android:textColorHint="#94A3B8"
                 android:textSize="14sp" />
 
             <FrameLayout
                 android:id="@+id/btnChatSend"
                 android:layout_width="42dp"
-                android:layout_height="42dp"
+                android:layout_height="48dp"
                 android:background="@drawable/bg_btn_primary"
                 android:clickable="true"
                 android:focusable="true">

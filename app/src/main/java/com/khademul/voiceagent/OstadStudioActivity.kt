@@ -97,7 +97,7 @@ class OstadStudioActivity : AppCompatActivity() {
         })
         titleCol.addView(TextView(this).apply {
             text = "v10.0 Autonomous Control Center"
-            textSize = 11.5f
+            textSize = 12f
             setTextColor(Color.parseColor("#38BDF8"))
         })
         headerRow.addView(btnBack, LinearLayout.LayoutParams(dp(44), dp(42)).apply { marginEnd = dp(12) })
@@ -115,7 +115,7 @@ class OstadStudioActivity : AppCompatActivity() {
         tabNames.forEachIndexed { idx, title ->
             val btn = Button(this).apply {
                 text = title
-                textSize = 11.5f
+                textSize = 12f
                 isAllCaps = false
                 setTypeface(Typeface.DEFAULT_BOLD)
                 setTextColor(Color.WHITE)
@@ -235,7 +235,7 @@ class OstadStudioActivity : AppCompatActivity() {
             })
             box.addView(TextView(this).apply {
                 text = "${item.intent}  •  ${df.format(Date(item.timestamp))}"
-                textSize = 11f
+                textSize = 12f
                 setTextColor(Color.parseColor("#38BDF8"))
                 setPadding(0, dp(4), 0, dp(4))
             })
@@ -249,13 +249,13 @@ class OstadStudioActivity : AppCompatActivity() {
             if (item.error.isNotBlank()) {
                 box.addView(TextView(this).apply {
                     text = "Error: ${item.error}"
-                    textSize = 11.5f
+                    textSize = 12f
                     setTextColor(Color.parseColor("#FB7185"))
                 })
             }
             val btnDel = Button(this).apply {
                 text = "মুছুন"
-                textSize = 11f
+                textSize = 12f
                 isAllCaps = false
                 setTextColor(Color.parseColor("#FB7185"))
                 setBackgroundColor(Color.TRANSPARENT)
@@ -305,7 +305,7 @@ class OstadStudioActivity : AppCompatActivity() {
                 val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                 col.addView(TextView(this).apply {
                     text = "${m.key}  •  ${m.category.uppercase()}"
-                    textSize = 11.5f
+                    textSize = 12f
                     setTypeface(Typeface.DEFAULT_BOLD)
                     setTextColor(Color.parseColor("#22D3EE"))
                 })
@@ -355,7 +355,7 @@ class OstadStudioActivity : AppCompatActivity() {
                 if (n.tags.isNotBlank()) {
                     box.addView(TextView(this).apply {
                         text = "#${n.tags}  •  ${df.format(Date(n.timestamp))}"
-                        textSize = 11f
+                        textSize = 12f
                         setTextColor(Color.parseColor("#38BDF8"))
                     })
                 }
@@ -643,7 +643,7 @@ class OstadStudioActivity : AppCompatActivity() {
 
     private fun sectionTitle(text: String): TextView = TextView(this).apply {
         this.text = text
-        textSize = 11f
+        textSize = 12f
         letterSpacing = 0.1f
         setTypeface(Typeface.DEFAULT_BOLD)
         setTextColor(Color.parseColor("#22D3EE"))
@@ -673,7 +673,7 @@ class OstadStudioActivity : AppCompatActivity() {
             })
             addView(TextView(this@OstadStudioActivity).apply {
                 text = labelText
-                textSize = 10.5f
+                textSize = 12f
                 setTextColor(Color.parseColor("#94A3B8"))
                 setPadding(0, dp(2), 0, 0)
             })
@@ -698,7 +698,7 @@ class OstadStudioActivity : AppCompatActivity() {
     private fun labeledInput(labelText: String, value: String, inputTypeFlag: Int = InputType.TYPE_CLASS_TEXT): EditText {
         contentContainer.addView(TextView(this).apply {
             text = labelText
-            textSize = 11.5f
+            textSize = 12f
             setTextColor(Color.parseColor("#94A3B8"))
             setPadding(dp(2), dp(6), 0, dp(4))
         })

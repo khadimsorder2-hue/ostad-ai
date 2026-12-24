@@ -53,7 +53,7 @@
             android:letterSpacing="0.16"
             android:text="AUTONOMOUS VOICE AI AGENT"
             android:textColor="#22D3EE"
-            android:textSize="11.5sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
@@ -66,7 +66,7 @@
             android:paddingVertical="4dp"
             android:text="v10.0  •  OBSIDIAN AURORA"
             android:textColor="#94A3B8"
-            android:textSize="10.5sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <!-- Sleek indeterminate-style animated shimmer progress bar -->
@@ -90,8 +90,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:text="ভয়েস ও স্ক্রিন এজেন্ট প্রস্তুত হচ্ছে…"
-            android:textColor="#64748B"
-            android:textSize="11.5sp" />
+            android:textColor="#94A3B8"
+            android:textSize="12sp" />
     </LinearLayout>
 
     <!-- TeleCloud / SKStream signature developer credit footer (zero-box) -->
@@ -109,8 +109,8 @@
             android:layout_height="wrap_content"
             android:letterSpacing="0.22"
             android:text="DEVELOPED BY"
-            android:textColor="#475569"
-            android:textSize="10sp"
+            android:textColor="#94A3B8"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView

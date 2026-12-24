@@ -30,7 +30,7 @@ class PremiumOrbView(context: Context, private val reducedMotion: Boolean = fals
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
-        setShadowLayer(14f, 0f, 0f, 0x9922D3EE)
+        setShadowLayer(14f, 0f, 0f, 0x9922D3EE.toInt())
     }
 
     private val arcRect = RectF()
@@ -66,7 +66,7 @@ class PremiumOrbView(context: Context, private val reducedMotion: Boolean = fals
         symbol = s
         if (isActive != active) {
             active = isActive
-            textPaint.setShadowLayer(if (isActive) 22f else 14f, 0f, 0f, if (isActive) 0xB322D3EE else 0x9922D3EE)
+            textPaint.setShadowLayer(if (isActive) 22f else 14f, 0f, 0f, if (isActive) 0xB322D3EE.toInt() else 0x9922D3EE.toInt())
         }
         invalidate()
     }

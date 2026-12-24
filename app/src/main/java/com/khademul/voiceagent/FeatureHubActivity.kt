@@ -150,7 +150,7 @@ class FeatureHubActivity : AppCompatActivity() {
         })
         titleCol.addView(TextView(this).apply {
             text = subtitle
-            textSize = 11.5f
+            textSize = 12f
             setTextColor(Color.parseColor("#38BDF8"))
         })
         header.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f))
@@ -370,14 +370,14 @@ class FeatureHubActivity : AppCompatActivity() {
             })
             col.addView(TextView(this).apply {
                 text = "${t.status}  •  ${t.steps} steps  •  ${df.format(Date(t.timestamp))}"
-                textSize = 11f
+                textSize = 12f
                 setTextColor(Color.parseColor("#38BDF8"))
                 setPadding(0, dp(3), 0, 0)
             })
             if (t.summary.isNotBlank()) {
                 col.addView(TextView(this).apply {
                     text = t.summary.take(120)
-                    textSize = 11.5f
+                    textSize = 12f
                     setTextColor(Color.parseColor("#94A3B8"))
                     setPadding(0, dp(2), 0, 0)
                 })
@@ -514,10 +514,11 @@ class FeatureHubActivity : AppCompatActivity() {
             container.postDelayed({ renderHandsFree() }, 350)
         })
 
-        container.addView(heroTextCard(
-            "📱 FULL DEVICE LAYOUT, SETTINGS & APPS MAP",
-            DeviceProfileIndexer.getCompactProfile(this, forceRefresh = true)
-        ))
+        container.addView(heroTextCard("🗣 যা বলতে পারেন", "“YouTube খোলো”\n“এই স্ক্রিনে কী আছে বলো”\n“নিচে স্ক্রল করো”"))
+        container.addView(ghostBtn("📱 ডিভাইস ও অ্যাপ ম্যাপ দেখুন") {
+            val info = try { DeviceProfileIndexer.getCompactProfile(this, forceRefresh = true) } catch (e: Exception) { "পড়া যায়নি: ${e.message}" }
+            android.app.AlertDialog.Builder(this).setTitle("ডিভাইস ম্যাপ").setMessage(info).setPositiveButton("ঠিক আছে", null).show()
+        })
 
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         fun addToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
@@ -570,7 +571,7 @@ class FeatureHubActivity : AppCompatActivity() {
 
     private fun sectionLabel(text: String) = TextView(this).apply {
         this.text = text
-        textSize = 10.5f
+        textSize = 12f
         letterSpacing = 0.1f
         setTypeface(Typeface.DEFAULT_BOLD)
         setTextColor(Color.parseColor("#22D3EE"))

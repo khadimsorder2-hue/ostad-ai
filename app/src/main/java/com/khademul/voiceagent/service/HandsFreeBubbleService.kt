@@ -74,7 +74,15 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             val i = Intent(context, HandsFreeBubbleService::class.java).apply {
                 putExtra(EXTRA_LIVE_TRANSLATE, liveTranslateMode)
             }
-            ContextCompat.startForegroundService(context, i)
+            // A microphone foreground service without mic permission crashes on Android 14+.
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                android.widget.Toast.makeText(context, "আগে মাইক্রোফোন অনুমতি দিন", android.widget.Toast.LENGTH_LONG).show()
+                try { context.startActivity(Intent(context, com.khademul.voiceagent.PermissionCenterActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+                return
+            }
+            try { ContextCompat.startForegroundService(context, i) } catch (e: Exception) {
+                android.widget.Toast.makeText(context, "হ্যান্ডস-ফ্রি চালু হয়নি: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            }
         }
         fun stop(context: Context) {
             context.stopService(Intent(context, HandsFreeBubbleService::class.java))
@@ -98,6 +106,7 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
     @Volatile private var liveTranslateLoopOn = false
     private var btnLiveTranslateToggle: Button? = null
     private var panelOpen = false
+    private var pausedWakeWord = false
     private var busy = false
     private var consecutiveErrors = 0
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -114,8 +123,14 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         val notif = buildNotification("স্ক্রিনের বাবলে ট্যাপ করে কমান্ড বলুন")
         val fgsType = if (hasMicPermission() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-        ServiceCompat.startForeground(this, NOTIF_ID, notif, fgsType)
+        try { ServiceCompat.startForeground(this, NOTIF_ID, notif, fgsType) } catch (e: Exception) {
+            android.util.Log.e("OstadHandsFree", "startForeground failed", e)
+            stopSelf()
+            return
+        }
         AgentOrchestrator.addListener(this)
+        // Two speech recognizers cannot share the mic: pause the wake word while hands-free runs.
+        if (OstadWakeWordService.isRunning) { pausedWakeWord = true; OstadWakeWordService.stop(this) }
         voicePlayer = VoicePlayer(this)
         mainHandler.post {
             if (Settings.canDrawOverlays(this)) showBubble() else stopSelf()
@@ -130,11 +145,12 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         val startMsg = if (liveTranslateLoopOn) "🌐 লাইভ BN⇄EN লুপ চালু — বাংলা বা ইংরেজিতে বলুন!" else "🎙 হ্যান্ডস-ফ্রি চালু — বলুন!"
         if (hasMicPermission()) mainHandler.postDelayed({ startVoiceLoop(startMsg) }, 600)
         else setPanelText(status = "মাইক্রোফোন অনুমতি নেই — অ্যাপে গিয়ে Grant All চাপুন।")
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         IS_RUNNING = false
+        if (pausedWakeWord && SecurePrefs(this).wakeWordEnabled) OstadWakeWordService.start(this)
         AgentOrchestrator.removeListener(this)
         stopVoiceLoopInternal()
         try { voicePlayer?.release() } catch (_: Exception) {}
@@ -237,9 +253,11 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         val p = panelRoot ?: return
         p.visibility = View.VISIBLE
         if (p.parent == null) {
-            val params = newOverlayParams(bx, by + (72 * resources.displayMetrics.density).toInt())
-            val maxW = (resources.displayMetrics.widthPixels - 260 * resources.displayMetrics.density).toInt()
-            params.x = bx.coerceIn(0, maxW.coerceAtLeast(0))
+            val d = resources.displayMetrics.density
+            val params = newOverlayParams(0, (20 * d).toInt()).apply {
+                width = minOf(resources.displayMetrics.widthPixels - (24 * d).toInt(), (420 * d).toInt())
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            }
             try { w.addView(p, params) } catch (_: Exception) {}
         }
         panelOpen = true
@@ -251,11 +269,16 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                cornerRadius = 26f * dm.density
-                setColor(Color.parseColor("#F50A1124"))
+                cornerRadius = 30f * dm.density
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = intArrayOf(Color.parseColor("#FA141B3A"), Color.parseColor("#FA070B18"))
+                setStroke(dp(1), Color.parseColor("#806366F1"))
             }
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(20), dp(14), dp(20), dp(18))
         }
+        panel.addView(View(this).apply {
+            background = GradientDrawable().apply { cornerRadius = 4f * dm.density; setColor(Color.parseColor("#475569")) }
+        }, LinearLayout.LayoutParams(dp(40), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(8) })
 
         val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         titleRow.addView(TextView(this).apply {
@@ -298,6 +321,30 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         }
         panel.addView(tvAnswer)
 
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(
+            "👁 স্ক্রিন বুঝিয়ে দাও" to "স্ক্রিনে কী আছে বলো",
+            "☀️ ব্রিফিং" to "আজকের ব্রিফিং দাও",
+            "🔔 নোটিফিকেশন" to "notification পড়ে শোনাও"
+        ).forEach { (label, command) ->
+            chips.addView(TextView(this).apply {
+                text = label; textSize = 12f
+                setTextColor(Color.parseColor("#E2E8F0"))
+                setPadding(dp(14), dp(9), dp(14), dp(9))
+                background = GradientDrawable().apply {
+                    cornerRadius = 20f * dm.density
+                    setColor(Color.parseColor("#1E293B")); setStroke(dp(1), Color.parseColor("#334155"))
+                }
+                setOnClickListener {
+                    HapticHelper.tick(this@HandsFreeBubbleService)
+                    AgentOrchestrator.start(this@HandsFreeBubbleService, command, origin = ExecutionOrigin.FLOATING_BUBBLE)
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+        }
+        panel.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; addView(chips)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+
         val confirmBtn = Button(this).apply {
             text = "✅ অনুমোদন দিন (Confirm)"
             textSize = 12f
@@ -334,8 +381,8 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
                 setPanelText(status = "⏹ লুপ স্টপ — \"শুনুন\" চেপে আবার শুরু করুন।", heard = "", answer = tvPanelAnswer?.text?.toString().orEmpty())
             }
         }
-        btnRow.addView(btnListen, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) })
-        btnRow.addView(btnStop, LinearLayout.LayoutParams(0, dp(40), 1f))
+        btnRow.addView(btnListen, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
+        btnRow.addView(btnStop, LinearLayout.LayoutParams(0, dp(48), 1f))
         panel.addView(btnRow)
 
         val translateRow = LinearLayout(this).apply {
@@ -344,7 +391,7 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         }
         val btnLiveTrans = Button(this).apply {
             text = if (liveTranslateLoopOn) "🌐 BN⇄EN লুপ: চালু" else "🌐 BN⇄EN লুপ"
-            textSize = 11.5f; isAllCaps = false
+            textSize = 12f; isAllCaps = false
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 cornerRadius = 24f * dm.density
@@ -364,7 +411,7 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         btnLiveTranslateToggle = btnLiveTrans
         val btnScreenTrans = Button(this).apply {
             text = "👁️ স্ক্রিন অনুবাদ"
-            textSize = 11.5f; isAllCaps = false
+            textSize = 12f; isAllCaps = false
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 cornerRadius = 24f * dm.density
@@ -684,7 +731,7 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             }
             val pauseBtn = Button(this@HandsFreeBubbleService).apply {
                 text = "⏸ পজ"
-                textSize = 11.5f
+                textSize = 12f
                 isAllCaps = false
                 setTextColor(Color.WHITE)
                 background = GradientDrawable().apply {
@@ -699,7 +746,7 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             }
             val stopHudBtn = Button(this@HandsFreeBubbleService).apply {
                 text = "⏹ স্টপ"
-                textSize = 11.5f
+                textSize = 12f
                 isAllCaps = false
                 setTextColor(Color.WHITE)
                 background = GradientDrawable().apply {

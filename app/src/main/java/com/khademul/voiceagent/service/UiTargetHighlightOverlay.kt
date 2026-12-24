@@ -63,7 +63,7 @@ object UiTargetHighlightOverlay {
                 }
                 private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.parseColor("#22D3EE")
-                    textSize = 10.5f * d
+                    textSize = 12f * d
                     isFakeBoldText = true
                 }
                 private val rectF = RectF()
