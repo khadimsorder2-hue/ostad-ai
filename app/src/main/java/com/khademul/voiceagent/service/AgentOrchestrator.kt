@@ -27,6 +27,7 @@ import com.khademul.voiceagent.agent.SecurityGateway
 import com.khademul.voiceagent.agent.SpecialistRouter
 import com.khademul.voiceagent.agent.TaskPlanner
 import com.khademul.voiceagent.agent.TaskCompletionGate
+import com.khademul.voiceagent.agent.BlockageDetector
 import com.khademul.voiceagent.agent.TaskStateTracker
 import com.khademul.voiceagent.agent.MacroTrajectoryCache
 import com.khademul.voiceagent.agent.OperationalPlaybookEngine
@@ -320,12 +321,14 @@ object AgentOrchestrator {
             var apiFails = 0
             var doneRejects = 0   // v10.3: কতবার ভুয়া DONE রিজেক্ট হয়েছে
             var askRounds = 0     // v10.3: কতবার ইউজারকে প্রশ্ন করা হয়েছে
+            var lastBlockageSig = "" // v10.4: সর্বশেষ ধরা-পড়া ব্লকেজ প্যাটার্ন (ডুপ্লিকেট রোধ)
             loopDetector.reset()
             actionReflector.reset()
             taskNotetaker.clear()
             isPaused = false
             pendingSteeringQueue.clear()
             anomalyGuard.reset()
+            lastBlockageSig = ""
             taskStateTracker.start(command, executionPlan.currentStep()?.description.orEmpty())
             stalenessGuard.reset()
             val recordedTrajectory = mutableListOf<MacroTrajectoryCache.MacroStep>()
@@ -431,6 +434,16 @@ object AgentOrchestrator {
                         break
                     } else if (screenLoopLevel == 1) {
                         toolOutputs.add("NOTE: screen unchanged. Refresh or try a different UI element/approach.")
+                    }
+
+                    // v10.4: যেকোনো অ্যাপের ব্যর্থতা-স্ক্রিন ধরা — মডেলকে স্পষ্ট নির্দেশনা
+                    if (step > 1 && screenText.isNotBlank() && !screenText.startsWith("NO_ACCESSIBILITY")) {
+                        val blockage = BlockageDetector.detect(screenText)
+                        if (blockage != null && blockage.signature != lastBlockageSig) {
+                            lastBlockageSig = blockage.signature
+                            toolOutputs.add(blockage.hint)
+                            postLog("[BLOCKAGE] ${blockage.matched.take(90)}")
+                        }
                     }
 
                     if (currentPkg.isNotBlank()) { lastActivePkg = currentPkg; taskStateTracker.recordAppVisit(currentPkg) }
@@ -842,8 +855,15 @@ object AgentOrchestrator {
         reg.register(ToolSpec("TAKE_SCREENSHOT", "Save screenshot to gallery", emptyMap(), executor = { svc()?.saveScreenshotToGallery() ?: "ERR: Accessibility OFF" }))
         reg.register(ToolSpec("ALL_APPS_INFO", "List installed apps", emptyMap(), executor = { AppLauncher.getAllAppsInfoDetailed(appContext) }))
         reg.register(ToolSpec("SETTINGS_INFO", "Read device settings summary", emptyMap(), executor = { SystemControlHelper.getSettingsInfoSummary(appContext) }))
-        reg.register(ToolSpec("SET_BRIGHTNESS", "Set screen brightness %", mapOf("value" to "1..100"), executor = { SystemControlHelper.setBrightness(appContext, it.optInt("value", 50)) }))
-        reg.register(ToolSpec("SET_VOLUME", "Set volume %", mapOf("stream" to "stream", "value" to "0..100"), executor = { SystemControlHelper.setVolume(appContext, it.optString("stream", "media"), it.optInt("value", 50)) }))
+        reg.register(ToolSpec("SET_BRIGHTNESS", "Set screen brightness %", mapOf("value" to "1..100"), executor = {
+            val out = SystemControlHelper.setBrightness(appContext, it.optInt("value", 50))
+            "$out ${SystemControlHelper.currentBrightnessPercent(appContext)?.let { v -> "(verified now: $v%)" } ?: ""}".trim()
+        }))
+        reg.register(ToolSpec("SET_VOLUME", "Set volume %", mapOf("stream" to "stream", "value" to "0..100"), executor = {
+            val stream = it.optString("stream", "media")
+            val out = SystemControlHelper.setVolume(appContext, stream, it.optInt("value", 50))
+            "$out ${SystemControlHelper.currentVolumePercent(appContext, stream)?.let { v -> "(verified now: $v%)" } ?: ""}".trim()
+        }))
         reg.register(ToolSpec("SET_DND", "Toggle Do Not Disturb", mapOf("flag" to "boolean"), riskLevel = RiskLevel.MEDIUM, executor = { SystemControlHelper.setDnd(appContext, it.optBoolean("flag")) }))
         reg.register(ToolSpec("SET_TORCH", "Toggle flashlight", mapOf("flag" to "boolean"), executor = { SystemControlHelper.setTorch(appContext, it.optBoolean("flag")) }))
         reg.register(ToolSpec("SET_ALARM", "Set alarm", mapOf("value" to "hour", "second_value" to "minute", "text" to "label"), riskLevel = RiskLevel.MEDIUM,

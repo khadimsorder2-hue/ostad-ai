@@ -156,9 +156,29 @@ object SystemControlHelper {
             try { cm.getCameraCharacteristics(cid).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true } catch (_: Exception) { false }
         } ?: cm.cameraIdList.firstOrNull() ?: return "No flash."
         cm.setTorchMode(id, enabled)
+        lastKnownTorchOn = enabled
         UndoManager.recordUndo("Torch ${if (!enabled) "ON" else "OFF"}") { setTorch(context, !enabled) }
         if (enabled) "Flashlight ON." else "Flashlight OFF."
     } catch (e: Exception) { "Torch error: ${e.message}" }
+
+    // ── v10.4 রিয়েল-স্টেট getters: সেট-করা মান সত্যিই প্রয়োগ হয়েছে কিনা যাচাই ──
+    @Volatile private var lastKnownTorchOn: Boolean? = null
+
+    /** স্ক্রিন ব্রাইটনেসের বর্তমান শতাংশ (পড়া না গেলে null)। */
+    fun currentBrightnessPercent(context: Context): Int? = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.System.canWrite(context)) null
+        else (Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) * 100) / 255
+    } catch (_: Exception) { null }
+
+    /** প্রদত্ত স্ট্রিমের বর্তমান ভলিউম শতাংশ। */
+    fun currentVolumePercent(context: Context, streamName: String): Int? = try {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val s = when (streamName.lowercase()) { "ring", "ringer" -> AudioManager.STREAM_RING; "alarm" -> AudioManager.STREAM_ALARM; "notif", "notification" -> AudioManager.STREAM_NOTIFICATION; else -> AudioManager.STREAM_MUSIC }
+        (am.getStreamVolume(s) * 100) / am.getStreamMaxVolume(s).coerceAtLeast(1)
+    } catch (_: Exception) { null }
+
+    /** প্রসেসের জানা শেষ টর্চ-স্টেট (সিস্টেম সিঙ্ক্রোনাস রিড দেয় না বলে লাস্ট-সেট মান)। */
+    fun lastKnownTorchState(): Boolean? = lastKnownTorchOn
 
     fun setAlarm(context: Context, hour: Int, minute: Int, label: String): String = try {
         context.startActivity(Intent(AlarmClock.ACTION_SET_ALARM).apply {
