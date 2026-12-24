@@ -12,12 +12,30 @@ class LoopDetector(private val maxHistory: Int = 6) {
     private val recentToolFingerprints = ArrayDeque<String>()
     private var stuckScreenCount = 0
     private var repeatedToolCount = 0
+    private var oscillationDetected = false
+    private val recentErrorFingerprints = ArrayDeque<String>()
+    private var errorStreakCount = 0
+
+    /** v10.5: টানা কত ধাপ একই স্ক্রিন (1 = একবার রিপিট) — StuckPolicy-র ইনপুট। */
+    val consecutiveSameScreens: Int get() = stuckScreenCount
+
+    /** v10.5: A→B→A→B অসিলেশন শেষ recordScreen-এ ধরা পড়েছে কিনা। */
+    val oscillating: Boolean get() = oscillationDetected
+
+    /** v10.5: টানা কতবার হুবহু একই টুল-কল (0 = প্রথমবার)। */
+    val toolRepeatStreak: Int get() = repeatedToolCount
+
+    /** v10.5: একই টুল + একই normalized এরর টানা কতবার (mobile-use failure_streak.py)। */
+    val errorStreak: Int get() = errorStreakCount
 
     fun reset() {
         recentScreenHashes.clear()
         recentToolFingerprints.clear()
         stuckScreenCount = 0
         repeatedToolCount = 0
+        oscillationDetected = false
+        recentErrorFingerprints.clear()
+        errorStreakCount = 0
     }
 
     /**
@@ -37,13 +55,13 @@ class LoopDetector(private val maxHistory: Int = 6) {
         while (recentScreenHashes.size > maxHistory) recentScreenHashes.removeFirst()
 
         // Detect A -> B -> A -> B oscillation
-        val oscillating = recentScreenHashes.size >= 4 &&
+        oscillationDetected = recentScreenHashes.size >= 4 &&
             recentScreenHashes[recentScreenHashes.size - 1] == recentScreenHashes[recentScreenHashes.size - 3] &&
             recentScreenHashes[recentScreenHashes.size - 2] == recentScreenHashes[recentScreenHashes.size - 4] &&
             recentScreenHashes[recentScreenHashes.size - 1] != recentScreenHashes[recentScreenHashes.size - 2]
 
         return when {
-            stuckScreenCount >= 3 || oscillating -> 2
+            stuckScreenCount >= 3 || oscillationDetected -> 2
             stuckScreenCount >= 1 -> 1
             else -> 0
         }
@@ -68,5 +86,39 @@ class LoopDetector(private val maxHistory: Int = 6) {
             repeatedToolCount >= 1 -> 1
             else -> 0
         }
+    }
+
+    /** v10.5: টুল-রিপিট স্টেট রিসেট (ask/redirect-এর পর নতুন পথ প্রমাণের সুযোগ)। */
+    fun resetToolRepeat() {
+        recentToolFingerprints.clear()
+        repeatedToolCount = 0
+    }
+
+    /** v10.5: টুল সফল হলে error-streak ভাঙো। */
+    fun clearErrorStreak() {
+        errorStreakCount = 0
+    }
+
+    /**
+     * v10.5: টুল-ব্যর্থতা রেকর্ড করে normalized streak ফেরত দেয়।
+     * নরমালাইজেশন (mobile-use): lowercase + digits→'#' + whitespace collapse + 160 chars —
+     * যাতে "ERR: Element 'Rafiq' not found (id=12)" আর "…(id=15)" একই এরর গণ্য হয়।
+     * টুল বা এরর বদলালে streak 1-এ রিসেট হয়।
+     */
+    fun recordError(toolName: String, output: String): Int {
+        val normalized = output.lowercase()
+            .replace(Regex("\\d+"), "#")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(160)
+        val fp = "${toolName.trim().uppercase()}|$normalized"
+        errorStreakCount = if (recentErrorFingerprints.isNotEmpty() && recentErrorFingerprints.last() == fp) {
+            errorStreakCount + 1
+        } else {
+            1
+        }
+        recentErrorFingerprints.addLast(fp)
+        while (recentErrorFingerprints.size > maxHistory) recentErrorFingerprints.removeFirst()
+        return errorStreakCount
     }
 }

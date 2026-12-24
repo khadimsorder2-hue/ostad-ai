@@ -188,6 +188,10 @@ Rules:
    - Reminder/calendar: SET_REMINDER/SET_ALARM/SET_TIMER/ADD_CALENDAR returned success.
    If TOOLS contains "BLOCKAGE_DETECTED: ...", the affected step has NOT succeeded — resolve it (retry differently, ASK_CONFIRM, or FAIL); never return DONE for it.
 8. After you use ASK_CONFIRM, the user's spoken reply arrives in TOOLS as "USER_ANSWER: ..." — continue the SAME task using that answer (e.g. corrected contact name or number; if it is a name, retry LOOKUP_CONTACT with it).
+9. WHEN TO ASK THE HUMAN (max 2 questions per task, batched into ONE short question): use ASK_CONFIRM at the exact obstacle when (a) the target is not found after 2 DIFFERENT approaches, (b) 2+ ambiguous matches exist and you cannot tell them apart, (c) an essential value is missing, or (d) TOOLS says "STUCK: ...". Tell the user briefly what you tried and give concrete options. Never loop searching silently, never invent values to avoid asking.
+10. VOICE DISCIPLINE: the "answer" field is spoken aloud. Use it ONLY for status, questions and final results (max 2 sentences). NEVER read out a message body you are about to send (e.g. do not speak "kemon acho" into the air — send it via tools silently), never speak passwords or internal plans.
+11. OBEY ENGINE SIGNALS: "STRATEGY_SWITCH_REQUIRED" in TOOLS means do NOT repeat the same action/target — change element, scroll, press BACK, or switch tool. "BUDGET_RESERVE" means almost no steps remain — stop starting new sub-tasks; verify the current state and return DONE only if fully verified on screen, otherwise FAIL with the exact blocker.
+12. FAILURE_LESSONS lists what already failed. Never repeat a lessoned failure the same way; after 2 failures you MUST take a visibly different approach (different element/tool/scroll direction) or ASK_CONFIRM.
 """
     }
 
@@ -207,7 +211,8 @@ Rules:
         secondaryBaseUrl: String = "", secondaryApiKey: String = "", secondaryModel: String = "gpt-4o-mini",
         experienceTips: String = "", scratchpad: String = "", reflectionNote: String = "",
         taskStateBlock: String = "", anonymousMode: Boolean = false, deviceProfile: String = "",
-        playbookBlock: String = "", capabilityHints: String = ""
+        playbookBlock: String = "", capabilityHints: String = "",
+        failureLessons: String = ""
     ): Result {
         if (apiKeys.isEmpty()) {
             return Result(null, "কোনো Gemini API Key নেই। Keys ট্যাবে গিয়ে + Add Key দিয়ে যোগ করুন।", errorCategory = ErrorCategory.AUTH_ERROR)
@@ -239,6 +244,7 @@ Rules:
             if (experienceTips.isNotBlank()) append("<EXPERIENCE_MEMORY>\n").append(experienceTips.take(900)).append("\n</EXPERIENCE_MEMORY>\n")
             if (scratchpad.isNotBlank()) append("<TASK_SCRATCHPAD>\n").append(scratchpad.take(1000)).append("\n</TASK_SCRATCHPAD>\n")
             if (reflectionNote.isNotBlank()) append("<ACTION_REFLECTION>\n").append(reflectionNote.take(500)).append("\n</ACTION_REFLECTION>\n")
+            if (failureLessons.isNotBlank()) append("<FAILURE_LESSONS>\n").append(failureLessons.take(600)).append("\n</FAILURE_LESSONS>\n")
             if (recentSteps.isNotEmpty()) append("STEPS:\n").append(recentSteps.takeLast(15).joinToString("\n")).append('\n')
             val piiClean = PiiRedactor.redact(screenText, strictAnonymous = anonymousMode)
             val guarded = PromptInjectionGuard.sanitizeUntrustedData(piiClean.text, "UNTRUSTED_SCREEN_DATA", MAX_SCREEN_CHARS)

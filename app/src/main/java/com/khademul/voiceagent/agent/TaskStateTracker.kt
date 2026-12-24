@@ -47,6 +47,10 @@ class TaskStateTracker {
         }
     }
 
+    /** v10.5: যাচাইকৃত মাইলফলকের কপি — HonestReportBuilder-এর "এতদূরে" সেকশনের জন্য। */
+    @Synchronized
+    fun milestonesSnapshot(): List<String> = milestones.toList()
+
     @Synchronized
     fun buildStateBlock(stepsRemaining: Int): String = buildString {
         if (objective.isBlank()) return ""

@@ -9,6 +9,8 @@ import android.os.SystemClock
 import com.khademul.voiceagent.agent.ActionReflector
 import com.khademul.voiceagent.agent.AgentState
 import com.khademul.voiceagent.agent.AdaptiveStepPacer
+import com.khademul.voiceagent.agent.HonestReportBuilder
+import com.khademul.voiceagent.agent.StuckPolicy
 import com.khademul.voiceagent.agent.SelfEvolutionEngine
 import com.khademul.voiceagent.agent.RuntimeAnomalyGuard
 import com.khademul.voiceagent.agent.SensitiveScreenGuard
@@ -73,8 +75,13 @@ import java.util.concurrent.CopyOnWriteArrayList
  * TaskPlanner checkpoints, ErrorRecoveryEngine, SpecialistRouter, and Execution Analytics.
  */
 object AgentOrchestrator {
-    private const val MAX_STEPS = 80
-    private const val MAX_RUNTIME_MS = 240_000L
+    // v10.5 বাজেট-সিন্থেসিস (deep research: smolagents max_steps=20 / CrewAI max_iter=25 /
+    // Mobile-Agent-v3 max_step=25 / android_world ≈2× human time): আগের 80 ধাপ = অসীম লুপের আমলাতন্ত্র।
+    private const val MAX_STEPS = 30
+    // v10.5: ১২ মিনিট ওয়াল-ক্লক (paused সময় বাদ) — UI-স্টল স্টেপ-বাজেট না খেয়েও থামে।
+    private const val MAX_RUNTIME_MS = 720_000L
+    // v10.5: mobile-use "budget reserve" — শেষ ৪ ধাপ শুধু যাচাইয়ের জন্য; নতুন সাব-টাস্ক নয়।
+    private const val VERIFY_RESERVE_STEPS = 4
     private const val STEP_DELAY_MS = 950L
     private val UI_ACTIONS = setOf(
         "CLICK", "DOUBLE_CLICK", "LONG_PRESS", "CLICK_BY_TEXT", "SCROLL_TO_TEXT",
@@ -322,6 +329,20 @@ object AgentOrchestrator {
             var doneRejects = 0   // v10.3: কতবার ভুয়া DONE রিজেক্ট হয়েছে
             var askRounds = 0     // v10.3: কতবার ইউজারকে প্রশ্ন করা হয়েছে
             var lastBlockageSig = "" // v10.4: সর্বশেষ ধরা-পড়া ব্লকেজ প্যাটার্ন (ডুপ্লিকেট রোধ)
+            // v10.5: Reflexion-স্টাইল ব্যর্থতা-স্মৃতি (শেষ ৩টি শিক্ষা প্রতি ধাপে brain-প্রম্পটে যায়)
+            val failureLessons = ArrayDeque<String>()
+            var lastGoodToolLine = ""    // v10.5: শেষ সফল টুল-প্রমাণ (HonestReportBuilder "প্রমাণ" সেকশন)
+            var lastStuckNote = ""       // v10.5: ডুপ্লিকেট stuck-নোট রোধ
+            var stuckAskCooldown = 0     // v10.5: ask-এর পর নতুন পথ প্রমাণের ২ ধাপ সুযোগ
+            var pausedAccumMs = 0L       // v10.5: paused সময় ওয়াল-ক্লক বাজেট থেকে বাদ
+            var pauseSegStart = -1L
+            val addFailureLesson = { key: String, lesson: String ->
+                val l = "${key.trim().take(20)}: ${lesson.trim().take(140)}"
+                if (l.length > 4 && !failureLessons.contains(l)) {
+                    failureLessons.addLast(l)
+                    while (failureLessons.size > 3) failureLessons.removeFirst()
+                }
+            }
             loopDetector.reset()
             actionReflector.reset()
             taskNotetaker.clear()
@@ -355,9 +376,14 @@ object AgentOrchestrator {
                         stateMachine.transitionTo(AgentState.CANCELLED, "User cancelled")
                         break
                     }
-                    if (SystemClock.elapsedRealtime() - taskStartedAt > MAX_RUNTIME_MS) {
+                    if (SystemClock.elapsedRealtime() - taskStartedAt - pausedAccumMs > MAX_RUNTIME_MS) {
                         finalStatus = "TIMEOUT"
-                        finalSummary = "নিরাপত্তার জন্য ৪ মিনিট পর কাজটি থামানো হয়েছে। চেকপয়েন্ট সেভ করা হয়েছে।"
+                        finalSummary = HonestReportBuilder.buildFailure(
+                            baseSummary = "নিরাপত্তার জন্য সময়সীমা (১২ মিনিট) পেরিয়ে কাজটি থামানো হয়েছে। চেকপয়েন্ট সেভ করা হয়েছে।",
+                            blocker = "সময়সীমা শেষ।",
+                            milestones = taskStateTracker.milestonesSnapshot(),
+                            stepsUsed = stepCount, stepsBudget = MAX_STEPS, questionsAsked = askRounds
+                        )
                         memoryDb.saveCheckpoint(executionPlan.id, command, executionPlan.toJson(), "PAUSED", executionPlan.riskLevel.name)
                         stateMachine.transitionTo(AgentState.FAILED, "Timeout")
                         postAnswer(finalSummary, true, false)
@@ -372,8 +398,14 @@ object AgentOrchestrator {
                         break
                     }
 
-                    while (isPaused && isActive) {
-                        delay(250L)
+                    // v10.5: paused সময় ওয়াল-ক্লক বাজেট থেকে বাদ — ইউজার pause করলে বাজেট নষ্ট হয় না
+                    if (isPaused && isActive) {
+                        if (pauseSegStart < 0) pauseSegStart = SystemClock.elapsedRealtime()
+                        while (isPaused && isActive) {
+                            delay(250L)
+                        }
+                        pausedAccumMs += SystemClock.elapsedRealtime() - pauseSegStart
+                        pauseSegStart = -1L
                     }
                     if (!isActive) {
                         finalStatus = "STOPPED"; finalSummary = "Stopped."
@@ -425,15 +457,96 @@ object AgentOrchestrator {
                     stateMachine.transitionTo(AgentState.THINKING, "Step $step")
                     postStatus("Step $step/$MAX_STEPS • Thinking...", "THINK")
 
-                    val screenLoopLevel = loopDetector.recordScreen(screenText)
-                    if (screenLoopLevel == 2) {
-                        val rec = ErrorRecoveryEngine.decideRecovery(ErrorCategory.LOOP_DETECTED, step)
-                        finalStatus = "FAIL"; finalSummary = rec.userMessage
-                        stateMachine.transitionTo(AgentState.FAILED, "Loop detected")
-                        postAnswer(finalSummary, true, false)
-                        break
-                    } else if (screenLoopLevel == 1) {
-                        toolOutputs.add("NOTE: screen unchanged. Refresh or try a different UI element/approach.")
+                    loopDetector.recordScreen(screenText)
+
+                    // v10.5: ডিটারমিনিস্টিক Stuck-Policy (mobile-use loop detector + Reflexion 3-cycle +
+                    // CrewAI 5-guard সিন্থেসিস) — লুপ ধরলে ইউজারকে জিজ্ঞেস, নয়তো সৎ FAIL;
+                    // নিঃশব্দ অসীম সার্চ-লুপ (WhatsApp contact ঘটনা) এখানেই বন্ধ হয়।
+                    val stuckVerdict = StuckPolicy.evaluate(
+                        StuckPolicy.StuckState(
+                            screenNoChangeCount = loopDetector.consecutiveSameScreens,
+                            oscillating = loopDetector.oscillating,
+                            toolRepeatCount = loopDetector.toolRepeatStreak,
+                            errorStreak = loopDetector.errorStreak,
+                            asksUsed = askRounds,
+                            stepsRemaining = MAX_STEPS - step
+                        )
+                    )
+                    when (stuckVerdict.first) {
+                        StuckPolicy.Verdict.HARD_STOP -> {
+                            finalStatus = "FAIL"
+                            finalSummary = HonestReportBuilder.buildFailure(
+                                baseSummary = "একই অবস্থা/অ্যাকশন বারবার পুনরাবৃত্তি হচ্ছিল — নিরাপত্তার জন্য থামানো হলো।",
+                                blocker = "অটোমেশন এই স্ক্রিন থেকে আর এগোতে পারছিল না।",
+                                milestones = taskStateTracker.milestonesSnapshot(),
+                                stepsUsed = stepCount, stepsBudget = MAX_STEPS, questionsAsked = askRounds
+                            )
+                            stateMachine.transitionTo(AgentState.FAILED, "Stuck hard stop")
+                            postAnswer(finalSummary, true, false)
+                            break
+                        }
+                        StuckPolicy.Verdict.ASK_USER -> {
+                            if (stuckAskCooldown > 0) {
+                                // ইউজার এইমাত্র পথ বদলানোর নির্দেশ দিয়েছে — নতুন পথ প্রমাণের সুযোগ
+                                stuckAskCooldown--
+                                if ("RETRY_AFTER_HELP" != lastStuckNote) {
+                                    lastStuckNote = "RETRY_AFTER_HELP"
+                                    toolOutputs.add("RETRY_AFTER_HELP: the user just redirected you — try the new approach on this screen; if it is STILL unchanged after this attempt, ASK_CONFIRM with a specific question.")
+                                }
+                            } else {
+                                val q = "আমি এই কাজে আটকে গেছি — ${loopDetector.consecutiveSameScreens} ধাপে স্ক্রিনে কোনো বদল হচ্ছিল না। আপনি কি সঠিক নাম/নম্বর বা নির্দেশনা বলতে পারবেন? কিছু না বললে কাজটি থামিয়ে বাস্তব ফলাফল জানাব।"
+                                stateMachine.transitionTo(AgentState.WAITING_FOR_CONFIRMATION, q)
+                                chatHistory.addLast("U: $command\nA (stuck, asking user): $q")
+                                while (chatHistory.size > 6) chatHistory.removeFirst()
+                                askRounds++
+                                postAnswer(q, prefs.autoSpeakEnabled || prefs.conversationMode || origin == ExecutionOrigin.FLOATING_BUBBLE, true)
+                                postStatus("আটকে গেছি — আপনার নির্দেশনা লাগবে (${ASK_TIMEOUT_MS / 1000} সেকেন্ড)", "ASK")
+                                awaitingClarification = true
+                                val answer = waitForUserAnswer(ASK_TIMEOUT_MS)
+                                awaitingClarification = false
+                                stuckAskCooldown = 2
+                                if (answer != null) {
+                                    postLog("[STUCK-ASK] User answered: ${answer.take(80)}")
+                                    toolOutputs.add("USER_ANSWER: $answer")
+                                    toolOutputs.add("STRATEGY_SWITCH_REQUIRED: previous approach got stuck (no screen change). With the user's answer, take a visibly different approach.")
+                                    taskNotetaker.recordFact("user_answer", answer)
+                                    addFailureLesson("stuck", "screen stuck; user redirected: ${answer.take(60)}")
+                                    lastReflectionNote = "The user answered after you were stuck: \"$answer\". Continue the SAME task with a visibly DIFFERENT approach; never invent data."
+                                    postStatus("উত্তর পাওয়া গেছে — নতুন পথে চালু", "AGENT")
+                                    continue
+                                }
+                                finalStatus = "FAIL"
+                                finalSummary = HonestReportBuilder.buildFailure(
+                                    baseSummary = "স্ক্রিনে বারবার একই অবস্থা — অগ্রগতি হচ্ছিল না।",
+                                    blocker = "আটকে পড়ার খবর দিয়েছিলাম, আপনার উত্তর পাওয়া যায়নি।",
+                                    milestones = taskStateTracker.milestonesSnapshot(),
+                                    stepsUsed = stepCount, stepsBudget = MAX_STEPS, questionsAsked = askRounds
+                                )
+                                stateMachine.transitionTo(AgentState.FAILED, "Stuck + no answer")
+                                postAnswer(finalSummary, true, false)
+                                break
+                            }
+                        }
+                        StuckPolicy.Verdict.STRATEGY_SWITCH -> {
+                            if (stuckVerdict.second != lastStuckNote) {
+                                lastStuckNote = stuckVerdict.second
+                                toolOutputs.add(stuckVerdict.second)
+                                postLog("[STUCK] strategy switch (screen=${loopDetector.consecutiveSameScreens}x, toolRep=${loopDetector.toolRepeatStreak}, err=${loopDetector.errorStreak})")
+                                addFailureLesson("strategy", "same approach repeated without progress")
+                            }
+                        }
+                        StuckPolicy.Verdict.NOTE -> {
+                            if (stuckVerdict.second != lastStuckNote) {
+                                lastStuckNote = stuckVerdict.second
+                                toolOutputs.add(stuckVerdict.second)
+                            }
+                        }
+                        StuckPolicy.Verdict.NONE -> {}
+                    }
+
+                    // v10.5: mobile-use "budget reserve" — শেষ ধাপগুলোতে নতুন সাব-টাস্ক নয়, শুধু যাচাই
+                    if (step == MAX_STEPS - VERIFY_RESERVE_STEPS) {
+                        toolOutputs.add("BUDGET_RESERVE: only $VERIFY_RESERVE_STEPS steps remain. Do NOT start new sub-tasks; verify the current state — DONE if the goal is fully verified on screen, otherwise FAIL with the exact blocker.")
                     }
 
                     // v10.4: যেকোনো অ্যাপের ব্যর্থতা-স্ক্রিন ধরা — মডেলকে স্পষ্ট নির্দেশনা
@@ -466,6 +579,7 @@ object AgentOrchestrator {
                         experienceTips = if (prefs.anonymousMode) "" else experienceTips,
                         scratchpad = taskNotetaker.buildScratchpadBlock(),
                         reflectionNote = lastReflectionNote,
+                        failureLessons = if (failureLessons.isEmpty()) "" else failureLessons.joinToString("\n") { "- $it" },
                         taskStateBlock = taskStateTracker.buildStateBlock(MAX_STEPS - step),
                         anonymousMode = prefs.anonymousMode,
                         deviceProfile = deviceProfile,
@@ -507,11 +621,43 @@ object AgentOrchestrator {
                         taskNotetaker.recordProgressNote(progress)
                     }
 
-                    // Check repeated tool-call loops
+                    // v10.5: repeated tool-call ladder — ৩ তম হুবহু একই কল আর অন্ধভাবে execute হয় না:
+                    // ২ তম একই কল → strategy note; ৩ তম → প্রশ্ন-বাজেট থাকলে ইউজারকে জিজ্ঞেস, নাহলে সৎ FAIL।
                     val toolLoop = loopDetector.recordToolCall(a.action, "${a.targetId}:${a.appName}:${a.text.take(40)}")
-                    if (toolLoop == 2 && a.action != "WAIT") {
+                    if (toolLoop >= 1 && a.action != "WAIT") {
+                        lastReflectionNote = "Your previous action repeated an identical call. Change the element, tool, or approach now."
+                    }
+                    if (toolLoop >= 2 && a.action != "WAIT") {
+                        if (askRounds < StuckPolicy.MAX_QUESTIONS_PER_TASK) {
+                            val q = "একই অ্যাকশন (${label(a.action)}) কয়েকবার ব্যর্থ হয়েছে। ${a.reason.ifBlank { "এই পদ্ধতিতে অগ্রগতি হচ্ছিল না।" }} আপনি কি সঠিক নাম/নির্দেশনা বলতে পারবেন? না বললে কাজটি বন্ধ করে ফলাফল জানাব।"
+                            stateMachine.transitionTo(AgentState.WAITING_FOR_CONFIRMATION, q)
+                            chatHistory.addLast("U: $command\nA (repeated action failed, asking user): $q")
+                            while (chatHistory.size > 6) chatHistory.removeFirst()
+                            askRounds++
+                            postAnswer(q, prefs.autoSpeakEnabled || prefs.conversationMode || origin == ExecutionOrigin.FLOATING_BUBBLE, true)
+                            postStatus("আটকে গেছি — আপনার উত্তর লাগবে (${ASK_TIMEOUT_MS / 1000} সেকেন্ড)", "ASK")
+                            awaitingClarification = true
+                            val answer = waitForUserAnswer(ASK_TIMEOUT_MS)
+                            awaitingClarification = false
+                            loopDetector.resetToolRepeat()
+                            stuckAskCooldown = 2
+                            if (answer != null) {
+                                postLog("[TOOLLOOP-ASK] User answered: ${answer.take(80)}")
+                                toolOutputs.add("USER_ANSWER: $answer")
+                                taskNotetaker.recordFact("user_answer", answer)
+                                addFailureLesson("tool_loop", "identical ${a.action} failed repeatedly; user said: ${answer.take(60)}")
+                                lastReflectionNote = "The user answered: \"$answer\". Continue the SAME task with a visibly DIFFERENT approach; never invent data."
+                                postStatus("উত্তর পাওয়া গেছে — নতুন পথে চালু", "AGENT")
+                                continue
+                            }
+                        }
                         finalStatus = "FAIL"
-                        finalSummary = "একই অ্যাকশন (${a.action}) বারবার পুনরাবৃত্তি হচ্ছিল, তাই নিরাপত্তার জন্য থামানো হয়েছে।"
+                        finalSummary = HonestReportBuilder.buildFailure(
+                            baseSummary = "একই অ্যাকশন (${a.action}) বারবার ব্যর্থ হচ্ছিল — নিরাপত্তার জন্য থামানো হলো।",
+                            blocker = "একই পদ্ধতিতে অগ্রগতি সম্ভব নয়।",
+                            milestones = taskStateTracker.milestonesSnapshot(),
+                            stepsUsed = stepCount, stepsBudget = MAX_STEPS, questionsAsked = askRounds
+                        )
                         stateMachine.transitionTo(AgentState.FAILED, "Tool call loop")
                         postAnswer(finalSummary, true, false)
                         break
@@ -573,6 +719,7 @@ object AgentOrchestrator {
                                 chatHistory.addLast("U (answer): $answer")
                                 while (chatHistory.size > 6) chatHistory.removeFirst()
                                 lastReflectionNote = "The user answered your question: \"$answer\". Continue the SAME task using this answer; never invent data the user did not give."
+                                stuckAskCooldown = 1   // v10.5: নতুন পথ প্রমাণের সুযোগ — সাথে সাথে stuck-ask নয়
                                 postStatus("উত্তর পাওয়া গেছে — একই কাজ চালু", "AGENT")
                                 continue
                             }
@@ -594,6 +741,7 @@ object AgentOrchestrator {
                                 doneRejects++
                                 postLog("[DONE-GATE] ${gate.second.take(140)}")
                                 toolOutputs.add("DONE_REJECTED: ${gate.second}")
+                                addFailureLesson("gate", "fake DONE rejected: ${gate.second.take(70)}")
                                 lastReflectionNote = "${gate.second} NEVER claim DONE without on-screen or tool proof."
                                 postStatus("যাচাই চলছে — সফল হওয়ার প্রমাণ পাইনি", "VERIFY")
                                 continue
@@ -605,7 +753,13 @@ object AgentOrchestrator {
                                 postAnswer(finalSummary, true, false)
                                 break
                             }
-                            finalStatus = "DONE"; finalSummary = a.answer.ifBlank { a.reason.ifBlank { "কাজ সম্পন্ন হয়েছে।" } }
+                            finalStatus = "DONE"
+                            // v10.5: সৎ রিপোর্ট — ফলাফল + যাচাইকৃত প্রমাণ (OpenAI/OpenAdapt স্কিমা)
+                            finalSummary = HonestReportBuilder.buildDone(
+                                baseSummary = a.answer.ifBlank { a.reason.ifBlank { "কাজ সম্পন্ন হয়েছে।" } },
+                                evidence = lastGoodToolLine,
+                                stepsUsed = stepCount
+                            )
                             stateMachine.transitionTo(AgentState.COMPLETED, "Verified done")
                             memoryDb.clearCheckpoint(executionPlan.id)
                             if (!prefs.anonymousMode && recordedTrajectory.isNotEmpty()) {
@@ -617,7 +771,14 @@ object AgentOrchestrator {
                             break
                         }
                         "FAIL" -> {
-                            finalStatus = "FAIL"; finalSummary = a.answer.ifBlank { a.reason.ifBlank { "কাজটি করা যায়নি।" } }
+                            finalStatus = "FAIL"
+                            // v10.5: সৎ ব্যর্থতা-রিপোর্ট — যতদূর হয়েছে + বাধা + পরের ধাপ
+                            finalSummary = HonestReportBuilder.buildFailure(
+                                baseSummary = a.answer.ifBlank { a.reason.ifBlank { "কাজটি করা যায়নি।" } },
+                                blocker = a.reason,
+                                milestones = taskStateTracker.milestonesSnapshot(),
+                                stepsUsed = stepCount, stepsBudget = MAX_STEPS, questionsAsked = askRounds
+                            )
                             stateMachine.transitionTo(AgentState.FAILED, finalSummary)
                             postAnswer(finalSummary, prefs.autoSpeakEnabled, false)
                             break
@@ -654,6 +815,21 @@ object AgentOrchestrator {
                             if (execResult.status != ExecutionStatus.FAILED && execResult.output.isNotBlank()) {
                                 taskNotetaker.recordToolResult(a.action, execResult.output)
                             }
+                            // v10.5: normalized error-streak (mobile-use failure_streak.py) —
+                            // একই টুল + একই এরর ২ বার হলে ব্রেইনকে strategy-switch নোট; সফল হলে streak ভাঙো
+                            if (execResult.status == ExecutionStatus.FAILED || execResult.output.startsWith("ERR:")) {
+                                val errStreak = loopDetector.recordError(a.action, execResult.output)
+                                if (errStreak == StuckPolicy.ERROR_STREAK_SWITCH) {
+                                    toolOutputs.add("STRATEGY_SWITCH_REQUIRED: ${a.action} failed ${errStreak}x with the same error — change element/tool/approach, or ASK_CONFIRM.")
+                                    addFailureLesson("tool_err", "${a.action}: ${execResult.output.take(80)}")
+                                    postLog("[ERR-STREAK] ${a.action} x$errStreak: ${execResult.output.take(60)}")
+                                }
+                            } else {
+                                loopDetector.clearErrorStreak()
+                                if (execResult.output.isNotBlank()) {
+                                    lastGoodToolLine = "${a.action}: ${execResult.output.take(70)}"
+                                }
+                            }
                             if (a.action in UI_ACTIONS && service != null) {
                                 delay(AdaptiveStepPacer.delayAfterActionMs(a.action).coerceAtLeast(250L) + healthPolicy.extraCooldownMs)
                                 val (afterScreen, _) = service.readCompactScreen()
@@ -662,6 +838,9 @@ object AgentOrchestrator {
                                 val reflection = actionReflector.reflect(a.action, currentPkg, screenText, afterPkg, afterScreen)
                                 if (reflection.outcome == ActionReflector.Outcome.PROGRESSED && execResult.status != ExecutionStatus.FAILED) {
                                     executionPlan = TaskPlanner.advanceCurrentSubgoal(executionPlan, a.action)
+                                } else if (reflection.outcome != ActionReflector.Outcome.PROGRESSED) {
+                                    // v10.5: Reflexion lesson — ব্যর্থ অ্যাকশন মনে রাখা হয়, রিপোর্টেও ওঠে
+                                    addFailureLesson("reflect", "${a.action} → ${reflection.outcome.name}: ${reflection.feedbackForBrain.take(60)}")
                                 }
                                 taskStateTracker.recordTransition(a.action, reflection.outcome.name, executionPlan.currentStep()?.description.orEmpty())
                                 if (reflection.feedbackForBrain.isNotBlank()) {
@@ -695,6 +874,12 @@ object AgentOrchestrator {
                     }
                 }
                 if (finalStatus == "INCOMPLETE") {
+                    finalSummary = HonestReportBuilder.buildFailure(
+                        baseSummary = "$MAX_STEPS ধাপ শেষ করেও কাজটি সম্পন্ন হয়নি।",
+                        blocker = "স্টেপ-বাজেট ফুরিয়ে গেছে।",
+                        milestones = taskStateTracker.milestonesSnapshot(),
+                        stepsUsed = stepCount, stepsBudget = MAX_STEPS, questionsAsked = askRounds
+                    )
                     stateMachine.transitionTo(AgentState.FAILED, "Max steps reached")
                     postAnswer(finalSummary, true, false)
                 }
