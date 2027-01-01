@@ -42,7 +42,10 @@ import com.khademul.voiceagent.agent.AgentState
 import com.khademul.voiceagent.agent.ExecutionOrigin
 import com.khademul.voiceagent.client.GeminiClient
 import com.khademul.voiceagent.storage.SecurePrefs
+import com.khademul.voiceagent.util.DeviceAppMap
 import com.khademul.voiceagent.util.HapticHelper
+import com.khademul.voiceagent.util.OfflineAsrEngine
+import com.khademul.voiceagent.util.SystemControlHelper
 import com.khademul.voiceagent.voice.VoiceActivityDetector
 import com.khademul.voiceagent.voice.VoiceEarconPlayer
 import com.khademul.voiceagent.voice.VoiceEchoGuard
@@ -103,6 +106,10 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
     private var speech: SpeechRecognizer? = null
     private val vad = VoiceActivityDetector()
     private var voiceLoopOn = false
+    /** ডিভাইস-মডেল (sherpa-onnx বাংলা streaming) দিয়ে অফলাইন শোনা চালু কি না। */
+    @Volatile private var offlineAsrActive = false
+    private var offlineMic: OfflineAsrEngine.MicAsrLoop? = null
+    private var tvAsrBadge: TextView? = null
     @Volatile private var liveTranslateLoopOn = false
     private var btnLiveTranslateToggle: Button? = null
     private var panelOpen = false
@@ -282,7 +289,7 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
 
         val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         titleRow.addView(TextView(this).apply {
-            text = "✦ ওস্তাদ v10 হ্যান্ডস-ফ্রি"
+            text = "✦ ওস্তাদ হ্যান্ডস-ফ্রি সহযোগী"
             textSize = 14f
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.parseColor("#F1F5F9"))
@@ -294,6 +301,63 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             setOnClickListener { panelRoot?.visibility = View.GONE; panelOpen = false }
         }, LinearLayout.LayoutParams(dp(34), dp(30)))
         panel.addView(titleRow)
+
+        // রেডিনেস স্ট্রিপ — অ্যাক্সেসিবিলিটি / ওভারলে / মাইক লাইভ স্ট্যাটাস (লাইট ভ্যারিয়েন্ট অ্যাপ চিপসহ প্যানেল)
+        val readiness = TextView(this).apply {
+            textSize = 11f
+            val acc = AgentAccessibilityService.isConnected()
+            val ovl = Settings.canDrawOverlays(this@HandsFreeBubbleService)
+            val mic = hasMicPermission()
+            text = "এজেন্ট পাওয়ার: অ্যাক্সেসিবিলিটি ${if (acc) "✓" else "✗"} · ওভারলে ${if (ovl) "✓" else "✗"} · মাইক ${if (mic) "✓" else "✗"}"
+            setTextColor(Color.parseColor(if (acc && ovl && mic) "#34D399" else "#FBBF24"))
+            setPadding(0, dp(6), 0, 0)
+        }
+        panel.addView(readiness)
+
+        // অফলাইন ASR ব্যাজ — ডিভাইস-মডেল রেডি কি না + ডাউনলোড বাটন
+        val asrRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, 0) }
+        val asrBadge = TextView(this).apply {
+            textSize = 11f
+            text = "☁ অফলাইন মডেল চেক হচ্ছে…"
+            setTextColor(Color.parseColor("#94A3B8"))
+        }
+        tvAsrBadge = asrBadge
+        asrRow.addView(asrBadge, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val btnAsr = Button(this).apply {
+            text = "⬇ অফলাইন মডেল"
+            textSize = 10f; isAllCaps = false
+            setTextColor(Color.WHITE)
+            visibility = View.GONE
+            background = GradientDrawable().apply { cornerRadius = 16f * dm.density; setColor(Color.parseColor("#0284C7")) }
+            setOnClickListener {
+                HapticHelper.tick(this@HandsFreeBubbleService)
+                if (OfflineAsrEngine.isModelReady(this@HandsFreeBubbleService)) return@setOnClickListener
+                isEnabled = false
+                text = "⬇ ০%"
+                Thread {
+                    val ok = OfflineAsrEngine.downloadModel(this@HandsFreeBubbleService) { _, pct, _ ->
+                        mainHandler.post { if (pct < 100) text = "⬇ $pct%" }
+                    }
+                    mainHandler.post {
+                        isEnabled = true
+                        if (ok) {
+                            visibility = View.GONE
+                            updateAsrBadge()
+                            setPanelText(status = "⚡ অফলাইন মডেল রেডি — এখন ইন্টারনেট ছাড়াও শুনতে পারব!")
+                        } else {
+                            text = "⬇ আবার চেষ্টা"
+                            setPanelText(status = "❌ মডেল ডাউনলোড হয়নি — ইন্টারনেট দেখে আবার চাপুন (রেজিউম হবে)।")
+                        }
+                    }
+                }.start()
+            }
+        }
+        asrRow.addView(btnAsr, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)))
+        panel.addView(asrRow)
+        mainHandler.post {
+            updateAsrBadge()
+            if (!OfflineAsrEngine.isModelReady(this@HandsFreeBubbleService)) btnAsr.visibility = View.VISIBLE
+        }
 
         val tvStatus = TextView(this).apply {
             text = "🎙 শুনছি… বলুন"
@@ -343,7 +407,47 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         }
         panel.addView(android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false; addView(chips)
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+
+        // অ্যাপ-ম্যাপ কুইক চিপ — ডিভাইসের অ্যাপ এক ট্যাপে (FB Lite/IG Lite সহ সব অ্যাপ ইনডেক্সড)
+        // ইনডেক্সিং ব্যাকগ্রাউন্ডে — মেইন থ্রেড জ্যাঙ্ক নেই
+        val appChipHost = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+        }
+        panel.addView(appChipHost, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10) })
+        Thread {
+            val chips = try { DeviceAppMap.quickChips(this, 8) } catch (_: Exception) { emptyList() }
+            if (chips.isEmpty()) return@Thread
+            mainHandler.post {
+                if (panelRoot !== panel) return@post
+                val appChips = LinearLayout(this@HandsFreeBubbleService).apply { orientation = LinearLayout.HORIZONTAL }
+                chips.forEach { app ->
+                    appChips.addView(TextView(this@HandsFreeBubbleService).apply {
+                        text = app.label
+                        textSize = 11f
+                        setTextColor(Color.parseColor("#BAE6FD"))
+                        setPadding(dp(12), dp(7), dp(12), dp(7))
+                        background = GradientDrawable().apply {
+                            cornerRadius = 18f * dm.density
+                            setColor(Color.parseColor("#121E33")); setStroke(dp(1), Color.parseColor("#1E3A5F"))
+                        }
+                        setOnClickListener {
+                            HapticHelper.tick(this@HandsFreeBubbleService)
+                            DeviceAppMap.launch(this@HandsFreeBubbleService, app.label)
+                        }
+                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+                }
+                appChipHost.addView(appChips)
+            }
+        }.start()
+        panel.addView(TextView(this).apply {
+            text = "📱 আপনার ডিভাইসের অ্যাপ ম্যাপ লোড হচ্ছে… (নাম বললেই খুলবে/কাজ করবে)"
+            textSize = 10f
+            setTextColor(Color.parseColor("#64748B"))
+            setPadding(0, dp(4), 0, dp(3))
+        }, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(2) })
 
         val confirmBtn = Button(this).apply {
             text = "✅ অনুমোদন দিন (Confirm)"
@@ -520,17 +624,98 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             setPanelText(status = "মাইক্রোফোন অনুমতি দরকার — অ্যাপ খুলে Grant All চাপুন।")
             return
         }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            setPanelText(status = "স্পিচ রিকগনিশন নেই — Offline Voice Pack ইনস্টল করুন।")
+        // অফলাইন রিকগনিশন মোড বিশ্লেষণ: auto = গুগল না থাকলে/অফলাইনে ডিভাইস-মডেল,
+        // offline = সবসময় ডিভাইস-মডেল, google = শুধু গুগল।
+        val mode = SecurePrefs(this).asrEngineMode
+        val googleOk = SpeechRecognizer.isRecognitionAvailable(this)
+        val offlineOk = OfflineAsrEngine.canUseOffline(this)
+        val online = SystemControlHelper.isOnline(this)
+        val wantOffline = when (mode) {
+            SecurePrefs.ASR_MODE_OFFLINE -> true
+            SecurePrefs.ASR_MODE_GOOGLE -> false
+            else -> !googleOk || !online || offlineOk // auto: ডিভাইস-মডেল থাকলে সেটাই প্রায়োরিটি (দ্রুত, খরচ শূন্য)
+        }
+        if (wantOffline && offlineOk) {
+            if (startOfflineMic()) {
+                voiceLoopOn = true
+                busy = false
+                updateAsrBadge()
+                setPanelText(status = "⚡ অফলাইন শোনা চালু (ডিভাইস-মডেল) — বলুন", heard = "")
+                return
+            }
+            // অফলাইন শুরু ব্যর্থ হলে গুগলে ফলব্যাক
+        }
+        if (!googleOk) {
+            setPanelText(status = if (OfflineAsrEngine.isModelReady(this))
+                "রিকগনাইজার চালু করা যায়নি — অ্যাপ খুলে অফলাইন ভয়েস প্যাক আবার সেট করুন।"
+            else "স্পিচ রিকগনিশন নেই — অ্যাপে গিয়ে Offline Voice Pack ডাউনলোড করুন।")
             return
         }
         voiceLoopOn = true
         busy = false
+        offlineAsrActive = false
+        updateAsrBadge()
         if (speech == null) {
             speech = SpeechRecognizer.createSpeechRecognizer(this).apply { setRecognitionListener(voiceListener) }
         }
         setPanelText(status = statusText, heard = "")
         resumeListening()
+    }
+
+    /** ডিভাইস-মডেল দিয়ে মাইক লুপ শুরু — ১০০% অফলাইন। */
+    private fun startOfflineMic(): Boolean {
+        stopOfflineMicInternal()
+        val loop = OfflineAsrEngine.MicAsrLoop(
+            this,
+            onPartial = { part ->
+                mainHandler.post {
+                    if (panelOpen && part.isNotBlank()) setPanelText(heard = part)
+                }
+            },
+            onFinal = { heard ->
+                mainHandler.post {
+                    if (!voiceLoopOn) return@post
+                    if (heard.isBlank()) return@post
+                    if (VoiceEchoGuard.isLikelySelfEcho(heard)) return@post
+                    consecutiveErrors = 0
+                    VoiceEarconPlayer.playHeardConfirm(this@HandsFreeBubbleService)
+                    setPanelText(heard = heard)
+                    showBubbleMessage("🎙 $heard")
+                    handleSpokenCommand(heard)
+                }
+            },
+        )
+        val ok = try { loop.start() } catch (_: Throwable) { false }
+        if (ok) {
+            offlineMic = loop
+            offlineAsrActive = true
+        } else {
+            tvAsrBadge?.let {
+                it.text = when (loop.lastError) {
+                    "mic-permission" -> "⚠ মাইক অনুমতি নেই"
+                    "model-missing" -> "⚠ অফলাইন মডেল নেই — ডাউনলোড করুন"
+                    else -> "⚠ অফলাইন ইঞ্জিন চালু হয়নি"
+                }
+            }
+        }
+        return ok
+    }
+
+    private fun stopOfflineMicInternal() {
+        try { offlineMic?.stop() } catch (_: Exception) {}
+        offlineMic = null
+        offlineAsrActive = false
+    }
+
+    private fun updateAsrBadge() {
+        tvAsrBadge?.text = when {
+            offlineAsrActive -> "⚡ অফলাইন শোনা (ডিভাইস-মডেল)"
+            OfflineAsrEngine.isModelReady(this) -> "✓ অফলাইন মডেল রেডি"
+            else -> "☁ অনলাইন রিকগনিশন (অফলাইন মডেল নেই)"
+        }
+        tvAsrBadge?.setTextColor(
+            Color.parseColor(if (offlineAsrActive) "#34D399" else "#94A3B8")
+        )
     }
 
     private fun resumeListening() {
@@ -903,6 +1088,7 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
     private fun stopVoiceLoopInternal() {
         voiceLoopOn = false
         busy = false
+        stopOfflineMicInternal()
         try { speech?.stopListening() } catch (_: Exception) {}
         try { speech?.destroy() } catch (_: Exception) {}
         speech = null

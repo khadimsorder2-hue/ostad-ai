@@ -115,6 +115,12 @@ class PermissionCenterActivity : AppCompatActivity() {
         add(runtime("কনট্যাক্ট", "নাম বলে কল বা মেসেজ করার জন্য।", false, P.READ_CONTACTS))
         add(runtime("ফোন ও কল লগ", "ভয়েস দিয়ে কল করা ও মিসড কল দেখার জন্য।", false, P.CALL_PHONE, P.READ_PHONE_STATE, P.READ_CALL_LOG))
         if (Build.VERSION.SDK_INT >= 26) add(runtime("কল রিসিভ", "হ্যান্ডস-ফ্রি কল রিসিভ করার জন্য (ঐচ্ছিক)।", false, P.ANSWER_PHONE_CALLS))
+        add(Item(
+            "অজানা অ্যাপ ইনস্টল (আপডেট)",
+            "আপডেট সেন্টার থেকে ওস্তাদের নতুন ভার্সন সরাসরি ইনস্টল করার জন্য।",
+            false,
+            { packageManager.canRequestPackageInstalls() }
+        ) { special(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES) })
         add(runtime("SMS", "আপনার অনুমোদন সাপেক্ষে SMS পাঠানো ও পড়ার জন্য।", false, P.SEND_SMS, P.READ_SMS))
         add(runtime("ক্যালেন্ডার", "মিটিং/ইভেন্ট যোগ করা ও দেখার জন্য।", false, P.READ_CALENDAR, P.WRITE_CALENDAR))
         add(runtime("লোকেশন", "আশেপাশের স্থান বা রুট খোঁজার জন্য (ঐচ্ছিক)।", false, P.ACCESS_FINE_LOCATION, P.ACCESS_COARSE_LOCATION))

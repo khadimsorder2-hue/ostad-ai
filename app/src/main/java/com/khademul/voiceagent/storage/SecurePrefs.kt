@@ -32,6 +32,10 @@ class SecurePrefs(context: Context) {
         const val VOICE_ENGINE_BUNDLED = "bundled-offline-tts"
         /** Connectivity-aware mode: ইন্টারনেট থাকলে voiceEngineOnline, না থাকলে voiceEngineOffline। */
         const val VOICE_ENGINE_AUTO = "auto-connectivity"
+        /** অফলাইন স্পিচ রিকগনিশন মোড (ডিভাইস-মডেল vs গুগল)। */
+        const val ASR_MODE_AUTO = "auto"
+        const val ASR_MODE_GOOGLE = "google"
+        const val ASR_MODE_OFFLINE = "offline"
         const val PERSONA_CALM_GIRL = "girl_calm"
         const val PERSONA_CALM_BOY = "boy_calm"
     }
@@ -123,6 +127,9 @@ class SecurePrefs(context: Context) {
     var vipContactsRaw: String get() = prefs.getString("vip_contacts", "").orEmpty(); set(v) = prefs.edit().putString("vip_contacts", v.trim()).apply()
     var voiceMacrosRaw: String get() = prefs.getString("voice_macros", "").orEmpty(); set(v) = prefs.edit().putString("voice_macros", v.trim()).apply()
     var wakePhrase: String get() = prefs.getString("wake_phrase", "ওস্তাদ").orEmpty().ifBlank { "ওস্তাদ" }; set(v) = prefs.edit().putString("wake_phrase", v.trim()).apply()
+
+    /** অফলাইন স্পিচ রিকগনিশন মোড: auto = ইন্টারনেট/গুগল না থাকলে ডিভাইস-মডেল, google = শুধু গুগল, offline = সবসময় ডিভাইস-মডেল। */
+    var asrEngineMode: String get() = prefs.getString("asr_mode", ASR_MODE_AUTO) ?: ASR_MODE_AUTO; set(v) = prefs.edit().putString("asr_mode", v).apply()
 
     var screenVisionEnabled: Boolean get() = prefs.getBoolean("vision", true); set(v) = prefs.edit().putBoolean("vision", v).apply()
     var autoSpeakEnabled: Boolean get() = prefs.getBoolean("autospeak", true); set(v) = prefs.edit().putBoolean("autospeak", v).apply()

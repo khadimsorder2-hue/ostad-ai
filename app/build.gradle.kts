@@ -12,8 +12,8 @@ android {
         applicationId = "com.khademul.voiceagent"
         minSdk = 24
         targetSdk = 35
-        versionCode = 30
-        versionName = "11.2"
+        versionCode = 31
+        versionName = "11.3"
     }
 
     // Dual-ABI Release Splits: produces ARM 32-bit (armeabi-v7a), ARM 64-bit (arm64-v8a),
@@ -67,6 +67,7 @@ android {
 }
 
 dependencies {
+    implementation(files("libs/sherpa-onnx-1.12.36.aar"))
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")

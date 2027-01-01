@@ -33,12 +33,16 @@ object AppLauncher {
     )
 
     fun listInstalledAppNames(context: Context, max: Int = 80): String {
+        val apps = DeviceAppMap.indexAll(context)
+        if (apps.isNotEmpty()) return apps.take(max).map { it.label }.sorted().joinToString(", ")
         val pm = context.packageManager
         return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
             .mapNotNull { it.loadLabel(pm)?.toString()?.trim() }.distinct().sorted().take(max).joinToString(", ")
     }
 
     fun getAllAppsInfoDetailed(context: Context, max: Int = 100): String {
+        val apps = DeviceAppMap.indexAll(context)
+        if (apps.isNotEmpty()) return apps.take(max).joinToString(" | ") { "${it.label} (${it.pkg})" }
         val pm = context.packageManager
         return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
             .distinctBy { it.activityInfo.packageName }.take(max).joinToString(" | ") { ri ->
@@ -51,6 +55,8 @@ object AppLauncher {
     fun resolvePackage(context: Context, spokenName: String): String? {
         val pm = context.packageManager; val norm = spokenName.trim().lowercase()
         if (norm.isEmpty()) return null
+        // ডিভাইস অ্যাপ-ম্যাপ ইঞ্জিন (লাইট ভ্যারিয়েন্ট + বাংলা উপনাম + ফাজি) আগে — খালি হলে পুরনো পথ
+        DeviceAppMap.resolvePackage(context, spokenName)?.let { return it }
         ALIASES[norm]?.let { if (isInstalled(pm, it)) return it }
         if (norm.contains(".") && isInstalled(pm, norm)) return norm
         val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
@@ -74,6 +80,7 @@ object AppLauncher {
                 if (startPkg(context, pkg)) return true
             }
         }
+        DeviceAppMap.launch(context, spokenName).let { if (it) return true }
         return resolvePackage(context, spokenName)?.let { startPkg(context, it) } ?: false
     }
 
