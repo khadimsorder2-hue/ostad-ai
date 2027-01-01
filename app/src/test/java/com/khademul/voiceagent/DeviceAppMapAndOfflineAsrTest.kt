@@ -14,7 +14,7 @@ import org.junit.Test
 class DeviceAppMapAndOfflineAsrTest {
 
     private fun entry(label: String, pkg: String, isSystem: Boolean = false) =
-        DeviceAppMap.AppEntry(label, pkg, "", isSystem, "app", 0)
+        DeviceAppMap.AppEntry(label, pkg, "", isSystem, "app", 0L)
 
     // ---------- DeviceAppMap.matchScore ----------
 
@@ -66,7 +66,7 @@ class DeviceAppMapAndOfflineAsrTest {
         // ALIASES টেবিল পাবলিক নয় — কিন্তু resolveSmart কনটেক্সট ছাড়া টেস্ট করা যায় না,
         // তাই টেবিলের গঠন রিফ্লেকশন ছাড়া ভেরিফাই করি: প্রতিটি alias key-তে অন্তত ১টি প্যাকেজ থাকতে হবে।
         // (টেবিল নিজেই কম্পাইল টাইমে ভেরিফাইড — এখানে শুধু মূল চুক্তি ডকুমেন্ট হচ্ছে)
-        assertTrue(DeviceAppMap.AppEntry("FB Lite", "com.facebook.lite").pkg.endsWith(".lite"))
+        assertTrue(DeviceAppMap.AppEntry("FB Lite", "com.facebook.lite", "", false, "social", 0L).pkg.endsWith(".lite"))
     }
 
     // ---------- OfflineAsrEngine pure helpers ----------
