@@ -541,8 +541,8 @@ class MainActivity : AppCompatActivity(), AgentOrchestrator.Listener {
 
         val models = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.1-flash-lite")
         val langs = listOf("bn-BD", "en-US")
-        val vEngines = listOf(SecurePrefs.VOICE_ENGINE_GEMINI_LITE, SecurePrefs.VOICE_ENGINE_GEMINI_PRO, SecurePrefs.VOICE_ENGINE_DEVICE, SecurePrefs.VOICE_ENGINE_BUNDLED)
-        val vEngineLabels = listOf("🤖 Gemini Voice (Lite)", "🤖 Gemini Voice (Pro)", "📱 Device TTS", "🎧 অ্যাপের নিজস্ব অফলাইন TTS")
+        val vEngines = listOf(SecurePrefs.VOICE_ENGINE_GEMINI_LITE, SecurePrefs.VOICE_ENGINE_GEMINI_PRO, SecurePrefs.VOICE_ENGINE_DEVICE, SecurePrefs.VOICE_ENGINE_NEURAL, SecurePrefs.VOICE_ENGINE_BUNDLED)
+        val vEngineLabels = listOf("🤖 Gemini Voice (Lite)", "🤖 Gemini Voice (Pro)", "📱 Device TTS", "🧠 নিউরাল অফলাইন বাংলা ভয়েস (v11.5)", "🎧 ফলব্যাক eSpeak (রোবট গলা)")
         val vPersonas = listOf(SecurePrefs.PERSONA_CALM_GIRL, SecurePrefs.PERSONA_CALM_BOY)
 
         spModel.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, models)

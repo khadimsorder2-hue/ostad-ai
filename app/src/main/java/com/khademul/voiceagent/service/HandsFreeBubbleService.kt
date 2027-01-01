@@ -45,6 +45,7 @@ import com.khademul.voiceagent.storage.SecurePrefs
 import com.khademul.voiceagent.util.DeviceAppMap
 import com.khademul.voiceagent.util.HapticHelper
 import com.khademul.voiceagent.util.OfflineAsrEngine
+import com.khademul.voiceagent.util.OfflineNeuralTts
 import com.khademul.voiceagent.util.SystemControlHelper
 import com.khademul.voiceagent.voice.VoiceActivityDetector
 import com.khademul.voiceagent.voice.VoiceEarconPlayer
@@ -57,7 +58,7 @@ import com.khademul.voiceagent.voice.VoiceTurnManager
  * Persistent floating orb with saved screen position, barge-in interrupt,
  * ExecutionOrigin.FLOATING_BUBBLE security routing, and voice/button confirmation.
  */
-class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
+class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener, HoloVoiceHud.BridgeListener {
 
     companion object {
         private const val CHANNEL_ID = "ostad_hands_free"
@@ -110,6 +111,14 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
     @Volatile private var offlineAsrActive = false
     private var offlineMic: OfflineAsrEngine.MicAsrLoop? = null
     private var tvAsrBadge: TextView? = null
+    private var tvTtsBadge: TextView? = null
+    private var btnNeuralTts: Button? = null
+    /** v11.5 — deepx-স্টাইল হলো HUD (WebView); init ব্যর্থ হলে নেটিভ প্যানেল fallback। */
+    private var holoHud: HoloVoiceHud? = null
+    @Volatile private var hudStatusText = "🎙 শুনছি… বলুন"
+    @Volatile private var hudHeardText = ""
+    @Volatile private var hudAnswerText = ""
+    @Volatile private var ttsDownloadInProgress = false
     @Volatile private var liveTranslateLoopOn = false
     private var btnLiveTranslateToggle: Button? = null
     private var panelOpen = false
@@ -252,11 +261,14 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
     private fun togglePanel(bx: Int, by: Int) {
         val w = wm ?: return
         if (panelOpen) {
+            hidePanelHud()
             panelRoot?.visibility = View.GONE
             panelOpen = false
             if (voiceLoopOn) setPanelText(status = "প্যানেল বন্ধ — লুপ চলছে, শুধু বলুন।")
             return
         }
+        // v11.5 — deepx-রেফারেন্স হলো HUD আগে চেষ্টা; ব্যর্থ হলে পুরনো নেটিভ গ্লাস প্যানেল
+        if (showPanelHud()) { panelOpen = true; return }
         if (panelRoot == null) buildPanel()
         val p = panelRoot ?: return
         p.visibility = View.VISIBLE
@@ -280,6 +292,81 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
                 addAnimation(slide); addAnimation(fade)
             })
         } catch (_: Exception) {}
+    }
+
+    // ───────────────── v11.5 হলো HUD (deepx-স্টাইল WebView) ─────────────────
+
+    private fun showPanelHud(): Boolean = try {
+        val hud = holoHud ?: HoloVoiceHud(this, this).also { holoHud = it }
+        val ok = hud.show()
+        if (ok) {
+            updateAsrBadge()
+            updateTtsBadge()
+            refreshHudState()
+            // ওপেন হওয়ার ১.২ সেকেন্ড পরেও একবার স্টেট ধাক্কা (HTML/JS লোড সময় কভার করতে)
+            mainHandler.postDelayed({ if (panelOpen) { updateAsrBadge(); updateTtsBadge(); refreshHudState() } }, 1200)
+        } else { hud.release(); holoHud = null }
+        ok
+    } catch (_: Throwable) { holoHud = null; false }
+
+    private fun hidePanelHud() { try { holoHud?.hide() } catch (_: Throwable) {} }
+
+    override fun onHudAction(action: String, payload: String) {
+        mainHandler.post {
+            when (action) {
+                "listen" -> { voicePlayer?.interrupt(); startVoiceLoop("🎙 শুনছি… বলুন") }
+                "stop" -> {
+                    AgentOrchestrator.stop()
+                    stopVoiceLoopInternal()
+                    setPanelText(status = "⏹ লুপ স্টপ — “শুনুন” চেপে আবার শুরু করুন।", heard = "", answer = null)
+                }
+                "translate" -> {
+                    liveTranslateLoopOn = !liveTranslateLoopOn
+                    updateTranslateToggleUi()
+                    if (liveTranslateLoopOn) startVoiceLoop("🌐 লাইভ BN⇄EN লুপ চালু — বাংলা বা ইংরেজিতে বলুন!")
+                    else setPanelText(status = "🎙 সাধারণ হ্যান্ডস-ফ্রি মোড চালু")
+                }
+                "screenTranslate" -> translateCurrentScreenOverlay()
+                "chip" -> {
+                    if (payload.isNotBlank()) {
+                        AgentOrchestrator.start(this, payload, origin = ExecutionOrigin.FLOATING_BUBBLE)
+                    }
+                }
+                "downloadAsr" -> startAsrModelDownload()
+                "downloadTts" -> startNeuralTtsDownload()
+                "confirm" -> approvePendingConfirmation()
+                "close" -> { hidePanelHud(); panelOpen = false }
+            }
+        }
+    }
+
+    /** HUD-এ বর্তমান সব স্টেট একবারে ধাক্কানো। */
+    private fun refreshHudState() {
+        val hud = holoHud ?: return
+        val neuralReady = OfflineNeuralTts.isModelReady(this)
+        val lastUsed = VoicePlayer.lastEngineInfo
+        hud.pushState(
+            status = hudStatusText,
+            heard = hudHeardText.takeIf { it.isNotBlank() },
+            answer = hudAnswerText.takeIf { it.isNotBlank() },
+            asrBadge = when {
+                offlineAsrActive -> "⚡ ASR: অফলাইন শোনা (ডিভাইস-মডেল)"
+                OfflineAsrEngine.isModelReady(this) -> "✓ ASR: অফলাইন মডেল রেডি"
+                else -> "☁ ASR: অনলাইন রিকগনিশন (মডেল নেই)"
+            },
+            ttsBadge = when {
+                neuralReady -> "🔊 ভয়েস: নিউরাল বাংলা (অফলাইন)"
+                lastUsed.contains("eSpeak") -> "🔊 ভয়েস: ফলব্যাক eSpeak"
+                else -> "🔊 ভয়েস: সিস্টেম ভয়েস"
+            },
+            ttsBadgeColor = if (neuralReady) "ok" else "warn",
+            speaking = voicePlayer?.isSpeaking == true,
+            confirmVisible = pendingConfirmToken != null,
+            confirmReason = pendingConfirmCommand?.take(90),
+            translateOn = liveTranslateLoopOn,
+            asrDownloadVisible = !OfflineAsrEngine.isModelReady(this) && !asrDownloadInProgress,
+            ttsDownloadVisible = !neuralReady && !ttsDownloadInProgress,
+        )
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -397,22 +484,11 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
                 if (OfflineAsrEngine.isModelReady(this@HandsFreeBubbleService)) return@setOnClickListener
                 isEnabled = false
                 text = "⬇ ০%"
-                Thread {
-                    val ok = OfflineAsrEngine.downloadModel(this@HandsFreeBubbleService) { _, pct, _ ->
-                        mainHandler.post { if (pct < 100) text = "⬇ $pct%" }
-                    }
-                    mainHandler.post {
-                        isEnabled = true
-                        if (ok) {
-                            visibility = View.GONE
-                            updateAsrBadge()
-                            setPanelText(status = "⚡ অফলাইন মডেল রেডি — এখন ইন্টারনেট ছাড়াও শুনতে পারব!")
-                        } else {
-                            text = "⬇ আবার চেষ্টা"
-                            setPanelText(status = "❌ মডেল ডাউনলোড হয়নি — ইন্টারনেট দেখে আবার চাপুন (রেজিউম হবে)।")
-                        }
-                    }
-                }.start()
+                startAsrModelDownload()
+                mainHandler.postDelayed({
+                    isEnabled = true
+                    text = if (OfflineAsrEngine.isModelReady(this@HandsFreeBubbleService)) "⬇" else "⬇ আবার চেষ্টা"
+                }, 1500)
             }
         }
         asrRow.addView(btnAsr, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)))
@@ -420,6 +496,38 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         mainHandler.post {
             updateAsrBadge()
             if (!OfflineAsrEngine.isModelReady(this@HandsFreeBubbleService)) btnAsr.visibility = View.VISIBLE
+        }
+
+        // v11.5 — TTS ইঞ্জিন ব্যাজ + নিউরাল ভয়েস মডেল ডাউনলোড বাটন
+        val ttsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, 0) }
+        val ttsBadge = TextView(this).apply {
+            textSize = 11f
+            text = "🔊 ভয়েস চেক হচ্ছে…"
+            setTextColor(Color.parseColor("#94A3B8"))
+        }
+        tvTtsBadge = ttsBadge
+        ttsRow.addView(ttsBadge, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val btnTts = Button(this).apply {
+            text = "⬇ নিউরাল ভয়েস (~${OfflineNeuralTts.MODEL_TOTAL_MB}MB)"
+            textSize = 10f; isAllCaps = false
+            setTextColor(Color.WHITE)
+            visibility = View.GONE
+            background = GradientDrawable().apply { cornerRadius = 16f * dm.density; setColor(Color.parseColor("#B45309")) }
+            setOnClickListener {
+                HapticHelper.tick(this@HandsFreeBubbleService)
+                if (OfflineNeuralTts.isModelReady(this@HandsFreeBubbleService)) return@setOnClickListener
+                isEnabled = false
+                text = "⬇ ০%"
+                startNeuralTtsDownload()
+                mainHandler.postDelayed({ isEnabled = true }, 1500)
+            }
+        }
+        btnNeuralTts = btnTts
+        ttsRow.addView(btnTts, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(28)))
+        panel.addView(ttsRow)
+        mainHandler.post {
+            updateTtsBadge()
+            if (!OfflineNeuralTts.isModelReady(this@HandsFreeBubbleService)) btnTts.visibility = View.VISIBLE
         }
 
         // v11.4 স্টেট রিবন — সামনে ডট + স্ট্যাটাস টেক্সট (গ্লাস পিল)
@@ -637,7 +745,10 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         val cmd = pendingConfirmCommand ?: return
         pendingConfirmToken = null
         pendingConfirmCommand = null
-        mainHandler.post { btnConfirmPending?.visibility = View.GONE }
+        mainHandler.post {
+            btnConfirmPending?.visibility = View.GONE
+            if (panelOpen) holoHud?.pushState(confirmVisible = false)
+        }
         AgentOrchestrator.start(
             this,
             cmd,
@@ -649,14 +760,22 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
 
     private fun setPanelText(status: String? = null, heard: String? = null, answer: String? = null) {
         mainHandler.post {
-            status?.let { tvPanelStatus?.text = it }
-            heard?.let { tvPanelHeard?.text = it }
-            answer?.let { tvPanelAnswer?.text = it }
+            status?.let { tvPanelStatus?.text = it; hudStatusText = it }
+            heard?.let { tvPanelHeard?.text = it; hudHeardText = it }
+            answer?.let { tvPanelAnswer?.text = it; hudAnswerText = it }
+            if (panelOpen) {
+                holoHud?.pushState(
+                    status = status, heard = heard?.takeIf { it.isNotBlank() }, answer = answer?.takeIf { it.isNotBlank() },
+                    speaking = voicePlayer?.isSpeaking == true
+                )
+            }
         }
     }
 
     private fun removeViews() {
         mainHandler.removeCallbacksAndMessages(null)
+        try { holoHud?.release() } catch (_: Exception) {}
+        holoHud = null
         try { card?.let { wm?.removeView(it) } } catch (_: Exception) {}
         card = null; tvCardBody = null; btnHudPause = null
         try { bubbleRoot?.let { wm?.removeView(it) } } catch (_: Exception) {}
@@ -776,32 +895,12 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
     }
 
     // v11.4 — অফলাইন মডেল অটো-ডাউনলোড (একবার): ব্যবহারকারীকে বাটন খুঁজতে হবে না।
-    @Volatile private var autoDownloadingModel = false
+    // v11.5 — এখন একটাই গার্ডড ডাউনলোড পাথ (HUD বাটন ও অটো দুটোই এখানে)।
     private fun beginAutoModelDownload() {
-        if (autoDownloadingModel || OfflineAsrEngine.isModelReady(this)) return
+        if (OfflineAsrEngine.isModelReady(this)) return
         if (!SystemControlHelper.isOnline(this)) return
-        autoDownloadingModel = true
-        updateAsrBadge()
+        startAsrModelDownload()
         setPanelText(status = "⬇ অফলাইন ভয়েস মডেল ডাউনলোড হচ্ছে (একবার) — এর মধ্যে গুগল দিয়ে শুনছি…")
-        Thread {
-            val ok = try {
-                OfflineAsrEngine.downloadModel(this) { _, pct, _ ->
-                    mainHandler.post { tvAsrBadge?.text = "⬇ অফলাইন মডেল $pct%" }
-                }
-            } catch (_: Throwable) { false }
-            mainHandler.post {
-                autoDownloadingModel = false
-                updateAsrBadge()
-                if (ok && voiceLoopOn && !offlineAsrActive) {
-                    if (startOfflineMic()) {
-                        try { speech?.stopListening() } catch (_: Exception) {}
-                        setPanelText(status = "⚡ অফলাইন মডেল রেডি — এখন ইন্টারনেট ছাড়াও শুনতে পারব!")
-                    }
-                } else if (!ok) {
-                    setPanelText(status = "❌ অফলাইন মডেল ডাউনলোড হয়নি — ইন্টারনেট দেখে আবার \"শুনুন\" চাপুন (রেজিউম হবে)।")
-                }
-            }
-        }.start()
     }
 
     /** ডিভাইস-মডেল দিয়ে মাইক লুপ শুরু — ১০০% অফলাইন। */
@@ -850,14 +949,98 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
     }
 
     private fun updateAsrBadge() {
-        tvAsrBadge?.text = when {
-            offlineAsrActive -> "⚡ অফলাইন শোনা (ডিভাইস-মডেল)"
-            OfflineAsrEngine.isModelReady(this) -> "✓ অফলাইন মডেল রেডি"
-            else -> "☁ অনলাইন রিকগনিশন (অফলাইন মডেল নেই)"
+        val text = when {
+            offlineAsrActive -> "⚡ ASR: অফলাইন শোনা (ডিভাইস-মডেল)"
+            OfflineAsrEngine.isModelReady(this) -> "✓ ASR: অফলাইন মডেল রেডি"
+            else -> "☁ ASR: অনলাইন রিকগনিশন (মডেল নেই)"
         }
+        tvAsrBadge?.text = text
         tvAsrBadge?.setTextColor(
             Color.parseColor(if (offlineAsrActive) "#34D399" else "#94A3B8")
         )
+        holoHud?.pushState(asrBadge = text)
+    }
+
+    /**
+     * v11.5 — TTS ইঞ্জিন ব্যাজ: ইউজার সরাসরি দেখবে কোন গলা চলছে এবং কেন।
+     * নিউরাল মডেল → সিস্টেম বাংলা → eSpeak ফলব্যাক — এই চেইনই VoicePlayer মানে।
+     */
+    private fun updateTtsBadge() {
+        val neuralReady = OfflineNeuralTts.isModelReady(this)
+        val lastUsed = VoicePlayer.lastEngineInfo
+        val text = when {
+            neuralReady -> "🔊 ভয়েস: নিউরাল বাংলা (অফলাইন)"
+            lastUsed.contains("eSpeak") -> "🔊 ভয়েস: ফলব্যাক eSpeak — নিউরাল মডেল নামালেই প্রিমিয়াম গলা"
+            else -> "🔊 ভয়েস: সিস্টেম ভয়েস (নিউরাল মডেল নেই)"
+        }
+        val color = when {
+            neuralReady -> "ok"
+            lastUsed.contains("eSpeak") -> "warn"
+            else -> "warn"
+        }
+        if (panelOpen) {
+            holoHud?.pushState(
+                ttsBadge = text,
+                ttsBadgeColor = color,
+                ttsDownloadVisible = !neuralReady && !ttsDownloadInProgress,
+            )
+        } else holoHud?.pushState(ttsBadge = text, ttsBadgeColor = color)
+    }
+
+    /** HUD/বাটন থেকে ASR মডেল ডাউনলোড (রেজিউম + মিরর)। একাধিক সমান্তরাল ডাউনলোড গার্ড। */
+    @Volatile private var asrDownloadInProgress = false
+    private fun startAsrModelDownload() {
+        if (OfflineAsrEngine.isModelReady(this) || asrDownloadInProgress) return
+        asrDownloadInProgress = true
+        updateAsrBadge()
+        setPanelText(status = "⬇ ASR মডেল ডাউনলোড হচ্ছে — একবার ইন্টারনেট লাগবে, তারপর সবসময় অফলাইন।")
+        Thread {
+            val ok = try {
+                OfflineAsrEngine.downloadModel(this) { _, pct, _ ->
+                    mainHandler.post {
+                        if (panelOpen) holoHud?.pushState(asrProgress = pct)
+                        tvAsrBadge?.text = "⬇ অফলাইন মডেল $pct%"
+                    }
+                }
+            } catch (_: Throwable) { false }
+            mainHandler.post {
+                asrDownloadInProgress = false
+                updateAsrBadge()
+                if (ok) {
+                    setPanelText(status = "⚡ ASR মডেল রেডি — এখন ইন্টারনেট ছাড়াও শুনতে পারব!")
+                    if (voiceLoopOn && !offlineAsrActive) startOfflineMic()
+                } else {
+                    setPanelText(status = "❌ ASR মডেল ডাউনলোড হয়নি — ইন্টারনেট দেখে আবার চাপুন (রেজিউম হবে)।")
+                }
+            }
+        }.start()
+    }
+
+    /** v11.5 — নিউরাল বাংলা ভয়েস মডেল ডাউনলোড (~110MB, একবার; এরপর ১০০% অফলাইন TTS)। */
+    private fun startNeuralTtsDownload() {
+        if (OfflineNeuralTts.isModelReady(this) || ttsDownloadInProgress) return
+        ttsDownloadInProgress = true
+        updateTtsBadge()
+        setPanelText(status = "⬇ নিউরাল বাংলা ভয়েস মডেল ডাউনলোড হচ্ছে (~${OfflineNeuralTts.MODEL_TOTAL_MB}MB) — এরপর eSpeak আর লাগবে না।")
+        Thread {
+            val ok = try {
+                OfflineNeuralTts.downloadModel(this) { _, pct, _ ->
+                    mainHandler.post {
+                        if (panelOpen) holoHud?.pushState(ttsProgress = pct)
+                    }
+                }
+            } catch (_: Throwable) { false }
+            mainHandler.post {
+                ttsDownloadInProgress = false
+                updateTtsBadge()
+                if (ok) {
+                    setPanelText(status = "🔊 নিউরাল ভয়েস রেডি! এবার থেকে অফলাইনেও প্রিমিয়াম বাংলা গলা।")
+                    if (panelOpen) holoHud?.pushState(ttsProgress = 100)
+                } else {
+                    setPanelText(status = "❌ নিউরাল মডেল ডাউনলোড হয়নি — ইন্টারনেট দেখে আবার চাপুন (রেজিউম হবে)।")
+                }
+            }
+        }.start()
     }
 
     private fun resumeListening() {
@@ -889,7 +1072,10 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         override fun onRmsChanged(rmsdB: Float) {
             val ev = vad.onRmsSample(rmsdB, System.currentTimeMillis(), voicePlayer?.isSpeaking == true)
             // v11.4 — অর্ব মাইক লেভেলে সাড়া দেয় (লাইভ ভিজ্যুয়াল ফিডব্যাক)
-            bubbleOrb?.setMicLevel(((rmsdB + 55f) / 45f).coerceIn(0f, 1f))
+            val mic = ((rmsdB + 55f) / 45f).coerceIn(0f, 1f)
+            bubbleOrb?.setMicLevel(mic)
+            // v11.5 — হলো HUD ওয়েভফর্ম
+            if (panelOpen) holoHud?.pushMicLevel(mic)
             if (ev == VoiceActivityDetector.Event.BARGE_IN && SecurePrefs(this@HandsFreeBubbleService).bargeInEnabled) {
                 voicePlayer?.interrupt()
             }
@@ -1165,11 +1351,15 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         }
         if (clean.isNotEmpty()) { lastSpokenTtsText = clean; lastSpokenTtsAtMs = now }
         bubbleOrb?.setSpeaking(true)
+        if (panelOpen) holoHud?.pushState(speaking = true)
         val prefs = SecurePrefs(this)
         voicePlayer?.speak(
             text, prefs.getApiKeysList(), prefs.voiceEngine, prefs.voicePersona, prefs.language,
             onDone = {
                 bubbleOrb?.setSpeaking(false)
+                if (panelOpen) holoHud?.pushState(speaking = false)
+                // v11.5 — ব্যাজ রিফ্রেশ: ঠিক কোন ইঞ্জিন চলল তা দেখাও
+                if (panelOpen) updateTtsBadge()
                 busy = false
                 if (voiceLoopOn) mainHandler.postDelayed({ resumeListening() }, 450)
             }
@@ -1291,6 +1481,7 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         mainHandler.post {
             btnConfirmPending?.visibility = View.VISIBLE
             setPanelText(status = "❓ অনুমোদন দরকার: 'হ্যাঁ' বলুন বা বাটন চাপুন", answer = "$reason\n$command")
+            if (panelOpen) holoHud?.pushState(confirmVisible = true, confirmReason = "$reason\n$command".take(120))
             showBubbleMessage("❓ $reason — অনুমোদন দিতে 'হ্যাঁ' বলুন")
         }
     }

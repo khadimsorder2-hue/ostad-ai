@@ -8,6 +8,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import com.khademul.voiceagent.storage.SecurePrefs
+import com.khademul.voiceagent.util.OfflineNeuralTts
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -45,6 +46,17 @@ class VoicePlayer(private val context: Context) : TextToSpeech.OnInitListener {
 
     companion object {
         @Volatile private var shared: VoicePlayer? = null
+
+        /** v11.5 — শেষ কোন ইঞ্জিন দিয়ে কথা বলা হলো (HUD ব্যাজে দেখানোর জন্য)। */
+        @Volatile var lastEngineInfo: String = ""
+            private set
+
+        /** শেষ ইঞ্জিন রিপোর্ট সেট করা (internal)। */
+        fun reportEngine(info: String) { lastEngineInfo = info }
+
+        // v11.5 — গ্লোবাল ডুপ্লিকেট গার্ড: একই টেক্সট ৫ সেকেন্ডের মধ্যে আবার আসলে বাজবে না
+        @Volatile private var lastGlobalSpeakText: String = ""
+        @Volatile private var lastGlobalSpeakAtMs: Long = 0L
 
         /** Shared app-scoped VoicePlayer for Receivers & Listeners (zero TextToSpeech leaks). */
         fun speakOneShot(context: Context, text: String) {
@@ -120,6 +132,15 @@ class VoicePlayer(private val context: Context) : TextToSpeech.OnInitListener {
         val preferBn = !languageTag.startsWith("en", ignoreCase = true)
         val clean = SpeechTextNormalizer.normalizeForSpeech(text, preferBn).ifBlank { text.trim() }
         if (clean.isEmpty()) { onDone?.invoke(); return }
+        // v11.5 — গ্লোবাল ডুপ্লিকেট গার্ড (সব কলার সাইট একই টেক্সট ৫ সে এর মধ্যে আবার বললে স্কিপ)
+        val now = System.currentTimeMillis()
+        synchronized(this@VoicePlayer) {
+            if (clean == lastGlobalSpeakText && now - lastGlobalSpeakAtMs < 5_000L) {
+                onDone?.invoke(); return
+            }
+            lastGlobalSpeakText = clean
+            lastGlobalSpeakAtMs = now
+        }
         stop()
         isSpeaking = true
         audioFocus.requestSpeechFocus()
@@ -132,6 +153,9 @@ class VoicePlayer(private val context: Context) : TextToSpeech.OnInitListener {
         }
 
         val engine = resolveVoiceEngine(voiceEngine)
+        if (engine == SecurePrefs.VOICE_ENGINE_NEURAL) {
+            speakNeuralSmart(clean, voicePersona, languageTag, onStatus, wrappedDone); return
+        }
         if (engine == SecurePrefs.VOICE_ENGINE_BUNDLED) {
             speakBundledTts(clean, voicePersona, languageTag, onStatus, wrappedDone); return
         }
@@ -158,9 +182,9 @@ class VoicePlayer(private val context: Context) : TextToSpeech.OnInitListener {
 
     /**
      * ভয়েস প্যাক রেজলুশন। AUTO মোডে (ডিফল্ট) ইন্টারনেট থাকলে SecurePrefs.voiceEngineOnline,
-     * না থাকলে SecurePrefs.voiceEngineOffline — ইউজার অফলাইনে কোন প্যাক আর অনলাইনে
-     * কোনটা থাকবে তা নিজে নির্ধারণ করতে পারেন। নেট ছাড়া Gemini ইঞ্জিন অসম্ভব,
-     * তাই সেক্ষেত্রে বান্ডেলড অফলাইন TTS-এ নামানো হয়।
+     * না থাকলে SecurePrefs.voiceEngineOffline (v11.5 ডিফল্ট: নিউরাল) — ইউজার অফলাইনে কোন প্যাক আর
+     * অনলাইনে কোনটা থাকবে তা নিজে নির্ধারণ করতে পারেন। নেট ছাড়া Gemini ইঞ্জিন অসম্ভব,
+     * তাই সেক্ষেত্রে নিউরাল অফলাইন ইঞ্জিনে নামানো হয় (মডেল না থাকলে ভেতরেই সিস্টেম→eSpeak ফলব্যাক)।
      */
     private fun resolveVoiceEngine(requested: String): String {
         if (requested != SecurePrefs.VOICE_ENGINE_AUTO) return requested
@@ -168,7 +192,7 @@ class VoicePlayer(private val context: Context) : TextToSpeech.OnInitListener {
         val online = isInternetAvailable()
         val picked = if (online) prefs.voiceEngineOnline else prefs.voiceEngineOffline
         val isCloud = picked == SecurePrefs.VOICE_ENGINE_GEMINI_LITE || picked == SecurePrefs.VOICE_ENGINE_GEMINI_PRO
-        if (isCloud && !online) return SecurePrefs.VOICE_ENGINE_BUNDLED
+        if (isCloud && !online) return SecurePrefs.VOICE_ENGINE_NEURAL
         return picked
     }
 
@@ -188,12 +212,14 @@ class VoicePlayer(private val context: Context) : TextToSpeech.OnInitListener {
     private fun speakDeviceWithFallback(text: String, persona: String, lang: String, onStatus: ((String) -> Unit)?, onDone: (() -> Unit)?) {
         if (!ttsReady) {
             pendingDeviceSpeak = { speakDeviceWithFallback(text, persona, lang, onStatus, onDone) }
+            // v11.5 — ধৈর্য বাড়ানো হলো (1500ms → 4500ms): ধীর ডিভাইসে TTS init শেষ হওয়ার
+            // আগেই eSpeak-এ ফেলে যাওয়া ছিল "রোবট গলা" অভিযোগের একটা বড় কারণ।
             mainHandler.postDelayed({
                 if (!ttsReady && pendingDeviceSpeak != null) {
                     pendingDeviceSpeak = null
                     speakBundledTts(text, persona, lang, onStatus, onDone)
                 }
-            }, 1500)
+            }, 4500)
             return
         }
         val langOk = if (lang.startsWith("bn")) deviceBnReady else deviceEnReady
@@ -202,8 +228,42 @@ class VoicePlayer(private val context: Context) : TextToSpeech.OnInitListener {
         else speakDeviceTts(text, persona, lang, onStatus, onDone)
     }
 
+    /**
+     * v11.5 — নিউরাল অফলাইন ভয়েস চেইন: ডিভাইস-মডেল (sherpa-onnx VITS বাংলা) → সিস্টেম ভয়েস
+     * → তবেই eSpeak ফলব্যাক। ইউজারের প্রশ্নের উত্তর: ডাউনলোড করা ASR মডেল শুধু শোনে,
+     * বলতে এই আলাদা TTS মডেল লাগে — সেটাই এখন প্রথম পছন্দ।
+     */
+    private fun speakNeuralSmart(text: String, persona: String, lang: String, onStatus: ((String) -> Unit)?, onDone: (() -> Unit)?) {
+        if (OfflineNeuralTts.isModelReady(context)) {
+            val prefs = SecurePrefs(context)
+            val speed = prefs.readingSpeed
+            onStatus?.invoke("Speaking (Neural Offline Voice)...")
+            val ok = OfflineNeuralTts.speakBlocking(context, text, speed) {
+                isSpeaking = false
+                audioFocus.abandonSpeechFocus()
+                onDone?.invoke()
+            }
+            if (ok) {
+                reportEngine("নিউরাল অফলাইন ভয়েস (ডিভাইস-মডেল)")
+                return
+            }
+            // false = টেক্সট ল্যাটিন-প্রধান / ইঞ্জিন ব্যর্থ — onDone প্রায় সাথে সাথেই ডাকা হবে,
+            // সেই onDone এ না গিয়ে এখানে সরাসরি সিস্টেম ভয়েসে ফেলে দিই (বাংলা টেক্সটে)
+            val mostlyLatin = text.count { it in 'a'..'z' || it in 'A'..'Z' } > text.count { it in '\u0980'..'\u09FF' }
+            if (mostlyLatin) {
+                reportEngine("নিউরাল (বাংলা মডেল) — ইংরেজি অংশ সিস্টেম ভয়েসে")
+                speakDeviceWithFallback(text, persona, lang, onStatus, onDone)
+                return
+            }
+        } else {
+            reportEngine("নিউরাল মডেল নেই — সিস্টেম/eSpeak ফলব্যাক চলছে")
+        }
+        speakDeviceWithFallback(text, persona, lang, onStatus, onDone)
+    }
+
     private fun speakBundledTts(text: String, persona: String, lang: String, onStatus: ((String) -> Unit)?, onDone: (() -> Unit)?) {
         onStatus?.invoke("Speaking (Offline Engine)...")
+        reportEngine("ফলব্যাক eSpeak-ng (রোবট গলা) — সিস্টেমে বাংলা ভয়েস পাওয়া যায়নি")
         val prefs = SecurePrefs(context)
         val speed = prefs.readingSpeed
         val basePitch = if (persona == SecurePrefs.PERSONA_CALM_BOY) 40 else 52
@@ -254,6 +314,7 @@ class VoicePlayer(private val context: Context) : TextToSpeech.OnInitListener {
 
     private fun speakDeviceTts(text: String, persona: String, lang: String, onStatus: ((String) -> Unit)?, onDone: (() -> Unit)?) {
         if (!ttsReady) { onDone?.invoke(); return }
+        reportEngine(if (lang.startsWith("bn")) "সিস্টেম বাংলা ভয়েস (ডিভাইস TTS)" else "সিস্টেম ইংরেজি ভয়েস (ডিভাইস TTS)")
         val isBn = lang.startsWith("bn")
         val locale = if (isBn) Locale("bn", "BD") else Locale.US
         val tts = this.tts ?: return
@@ -302,6 +363,7 @@ class VoicePlayer(private val context: Context) : TextToSpeech.OnInitListener {
         try { mediaPlayer?.stop(); mediaPlayer?.release() } catch (_: Exception) {}
         mediaPlayer = null
         try { OstadOfflineTts.get(context).stop() } catch (_: Exception) {}
+        try { com.khademul.voiceagent.util.OfflineNeuralTts.stop() } catch (_: Exception) {}
         audioFocus.abandonSpeechFocus()
     }
 

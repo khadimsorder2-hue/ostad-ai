@@ -33,6 +33,7 @@ import com.khademul.voiceagent.util.FocusSessionManager
 import com.khademul.voiceagent.util.HapticHelper
 import com.khademul.voiceagent.util.LocalIntentRouter
 import com.khademul.voiceagent.util.NotificationDigest
+import com.khademul.voiceagent.util.OfflineNeuralTts
 import com.khademul.voiceagent.util.OfflinePackManager
 import com.khademul.voiceagent.util.SystemControlHelper
 import com.khademul.voiceagent.voice.VoicePlayer
@@ -399,7 +400,7 @@ class FeatureHubActivity : AppCompatActivity() {
 
     private fun renderVoicePack() {
         container.removeAllViews()
-        container.addView(heroTextCard("OFFLINE & ONLINE VOICE STUDIO", "ওস্তাদ অফলাইন eSpeak বাংলা/ইংরেজি এবং সিস্টেম TTS দুটোই সাপোর্ট করে। নিচে টেস্ট করে দেখুন বা হাই-কোয়ালিটি ভয়েস প্যাক ডাউনলোড করুন।"))
+        container.addView(heroTextCard("OFFLINE & ONLINE VOICE STUDIO", "ওস্তাদ v11.5 — অফলাইনে এখন ৩ ধাপের ভয়েস চেইন: ১) নিউরাল বাংলা মডেল (ডাউনলোড করলে সবচেয়ে প্রিমিয়াম গলা), ২) সিস্টেম বাংলা ভয়েস, ৩) তবেই eSpeak ফলব্যাক। নিচে টেস্ট করে দেখুন।"))
         val etTest = inputField("টেস্ট বাক্য লিখুন...").apply {
             setText("আসসালামু আলাইকুম! আমি ওস্তাদ ভার্সন দশ, আপনার অটোনোমাস এআই অ্যাসিস্ট্যান্ট।")
         }
@@ -431,6 +432,36 @@ class FeatureHubActivity : AppCompatActivity() {
         container.addView(secondaryBtn("📥 সিস্টেম বাংলা ভয়েস প্যাক ডাউনলোড") {
             OfflinePackManager.openTtsVoicePackDownloader(this)
         })
+
+        // v11.5 — নিউরাল অফলাইন TTS মডেল ডাউনলোড (ASR মডেল বলে না, এই মডেল বলে!)
+        if (OfflineNeuralTts.isModelReady(this)) {
+            container.addView(heroTextCard("NEURAL VOICE MODEL", "✓ নিউরাল বাংলা ভয়েস মডেল ডিভাইসে রেডি — ইন্টারনেট ছাড়াই প্রিমিয়াম গলা চলবে।"))
+        } else {
+            val dlBtn = secondaryBtn("⬇ নিউরাল বাংলা ভয়েস মডেল ডাউনলোড (~${OfflineNeuralTts.MODEL_TOTAL_MB}MB, একবার)") {
+                if (!SystemControlHelper.isOnline(this)) {
+                    android.widget.Toast.makeText(this, "ইন্টারনেট নেই — কানেকশন দিয়ে আবার চাপুন", android.widget.Toast.LENGTH_LONG).show()
+                    return@secondaryBtn
+                }
+                android.widget.Toast.makeText(this, "ডাউনলোড শুরু — ব্যাকগ্রাউন্ডে চলবে, ভয়েস স্টুডিওতে আবার ঢুকলে প্রগ্রেস দেখবেন", android.widget.Toast.LENGTH_LONG).show()
+                Thread {
+                    val ok = try {
+                        OfflineNeuralTts.downloadModel(this) { _, pct, _ ->
+                            runOnUiThread { android.util.Log.d("OstadTts", "neural download $pct%") }
+                        }
+                    } catch (_: Throwable) { false }
+                    runOnUiThread {
+                        if (ok) {
+                            android.widget.Toast.makeText(this, "✓ নিউরাল ভয়েস রেডি! টেস্ট করে দেখুন", android.widget.Toast.LENGTH_LONG).show()
+                            renderVoicePack()
+                        } else {
+                            android.widget.Toast.makeText(this, "❌ ডাউনলোড হয়নি — আবার চাপুন (রেজিউম হবে)", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.start()
+            }
+            container.addView(dlBtn)
+        }
+
         container.addView(ghostBtn("🎙 অফলাইন স্পিচ রিকগনিশন প্যাক") {
             OfflinePackManager.openGoogleSpeechOfflineDownload(this)
         })
@@ -440,7 +471,8 @@ class FeatureHubActivity : AppCompatActivity() {
         SecurePrefs.VOICE_ENGINE_GEMINI_LITE -> "Gemini Lite TTS (দ্রুত, প্রিমিয়াম)"
         SecurePrefs.VOICE_ENGINE_GEMINI_PRO -> "Gemini Pro TTS (সর্বোচ্চ কোয়ালিটি)"
         SecurePrefs.VOICE_ENGINE_DEVICE -> "সিস্টেম/ডিভাইস TTS (অফলাইন)"
-        SecurePrefs.VOICE_ENGINE_BUNDLED -> "বান্ডেলড অফলাইন TTS (eSpeak বাংলা)"
+        SecurePrefs.VOICE_ENGINE_BUNDLED -> "ফলব্যাক eSpeak-ng (রোবট গলা)"
+        SecurePrefs.VOICE_ENGINE_NEURAL -> "নিউরাল বাংলা ভয়েস — ডিভাইস-মডেল, ১০০% অফলাইন (প্রস্তাবিত)"
         SecurePrefs.VOICE_ENGINE_AUTO -> "অটো (নেট অনুযায়ী)"
         else -> engine
     }
@@ -453,8 +485,9 @@ class FeatureHubActivity : AppCompatActivity() {
             SecurePrefs.VOICE_ENGINE_DEVICE to "সিস্টেম/ডিভাইস TTS — নেট খরচ হবে না",
             SecurePrefs.VOICE_ENGINE_BUNDLED to "বান্ডেলড অফলাইন TTS — eSpeak বাংলা"
         ) else listOf(
-            SecurePrefs.VOICE_ENGINE_BUNDLED to "বান্ডেলড অফলাইন TTS — eSpeak বাংলা (প্রস্তাবিত, সবসময় কাজ করে)",
+            SecurePrefs.VOICE_ENGINE_NEURAL to "নিউরাল বাংলা ভয়েস — ডিভাইস-মডেল, প্রিমিয়াম গলা (প্রস্তাবিত; মডেল না থাকলে সিস্টেম/eSpeak ফলব্যাক)",
             SecurePrefs.VOICE_ENGINE_DEVICE to "সিস্টেম/ডিভাইস TTS — ফোনে ইনস্টল করা ভয়েস প্যাক",
+            SecurePrefs.VOICE_ENGINE_BUNDLED to "ফলব্যাক eSpeak-ng — রোবট গলা, তবু সবসময় কাজ করে",
             SecurePrefs.VOICE_ENGINE_GEMINI_LITE to "Gemini Lite TTS — নেট ফিরলে অটো কাজ করবে",
             SecurePrefs.VOICE_ENGINE_GEMINI_PRO to "Gemini Pro TTS — নেট ফিরলে অটো কাজ করবে"
         )

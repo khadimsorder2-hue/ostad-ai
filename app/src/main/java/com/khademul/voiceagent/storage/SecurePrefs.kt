@@ -17,6 +17,30 @@ import javax.crypto.spec.GCMParameterSpec
 class SecurePrefs(context: Context) {
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    init {
+        migrateVoiceEngineDefaults()
+    }
+
+    /**
+     * v11.5 migration: আগের ডিফল্ট অফলাইন ইঞ্জিন ছিল bundled eSpeak (রোবট গলা) — ইউজার
+     * নিউরাল ভয়েস চায়। একবারই: eSpeak-ডিফল্ট সেটিংসগুলো নিউরাল/অটোতে সরিয়ে নেওয়া হয়
+     * (ইউজার নিজে ডিলিবারেট eSpeak বেছে রেখেছে কি না আলাদা করার উপায় নেই, তাই সবাই
+     * আপগ্রেড হয় — চাইলে Voice Pack স্ক্রিন থেকে আবার eSpeak সেট করা যাবে)।
+     */
+    private fun migrateVoiceEngineDefaults() {
+        if (prefs.getBoolean("migrated_v115_neural", false)) return
+        try {
+            if (prefs.getString("v_eng", null) == VOICE_ENGINE_BUNDLED) {
+                prefs.edit().putString("v_eng", VOICE_ENGINE_AUTO).apply()
+            }
+            if (prefs.getString("v_eng_offline", null) == VOICE_ENGINE_BUNDLED ||
+                prefs.getString("v_eng_offline", null) == null) {
+                prefs.edit().putString("v_eng_offline", VOICE_ENGINE_NEURAL).apply()
+            }
+            prefs.edit().putBoolean("migrated_v115_neural", true).apply()
+        } catch (_: Exception) {}
+    }
+
     companion object {
         private const val PREFS_NAME = "ostad_sky_v8_pro_prefs"
         private const val KEY_ALIAS = "OstadSkyKeystoreAesKeyV8"
@@ -30,6 +54,9 @@ class SecurePrefs(context: Context) {
         const val VOICE_ENGINE_GEMINI_PRO = "gemini-3.8-flash-tts"
         const val VOICE_ENGINE_DEVICE = "device-tts"
         const val VOICE_ENGINE_BUNDLED = "bundled-offline-tts"
+        /** v11.5 — ডিভাইসে নামানো নিউরাল বাংলা ভয়েস (sherpa-onnx VITS, ১০০% অফলাইন)।
+         *  মডেল না থাকলে সিস্টেম বাংলা ভয়েস, সেটাও না থাকলে তবেই eSpeak ফলব্যাক। */
+        const val VOICE_ENGINE_NEURAL = "neural-onnx-bn"
         /** Connectivity-aware mode: ইন্টারনেট থাকলে voiceEngineOnline, না থাকলে voiceEngineOffline। */
         const val VOICE_ENGINE_AUTO = "auto-connectivity"
         /** অফলাইন স্পিচ রিকগনিশন মোড (ডিভাইস-মডেল vs গুগল)। */
@@ -119,8 +146,8 @@ class SecurePrefs(context: Context) {
     var voiceEngine: String get() = prefs.getString("v_eng", VOICE_ENGINE_AUTO) ?: VOICE_ENGINE_AUTO; set(v) = prefs.edit().putString("v_eng", v).apply()
     /** ইন্টারনেট থাকলে যে ভয়েস ইঞ্জিন ব্যবহৃত হবে (ডিফল্ট: Gemini Lite হাই-কোয়ালিটি)। */
     var voiceEngineOnline: String get() = prefs.getString("v_eng_online", VOICE_ENGINE_GEMINI_LITE) ?: VOICE_ENGINE_GEMINI_LITE; set(v) = prefs.edit().putString("v_eng_online", v).apply()
-    /** ইন্টারনেট না থাকলে যে ভয়েস প্যাক ব্যবহৃত হবে (ডিফল্ট: বান্ডেলড অফলাইন eSpeak TTS)। */
-    var voiceEngineOffline: String get() = prefs.getString("v_eng_offline", VOICE_ENGINE_BUNDLED) ?: VOICE_ENGINE_BUNDLED; set(v) = prefs.edit().putString("v_eng_offline", v).apply()
+    /** ইন্টারনেট না থাকলে যে ভয়েস প্যাক ব্যবহৃত হবে (ডিফল্ট: নিউরাল অফলাইন বাংলা ভয়েস)। */
+    var voiceEngineOffline: String get() = prefs.getString("v_eng_offline", VOICE_ENGINE_NEURAL) ?: VOICE_ENGINE_NEURAL; set(v) = prefs.edit().putString("v_eng_offline", v).apply()
     var voicePersona: String get() = prefs.getString("v_per", PERSONA_CALM_GIRL) ?: PERSONA_CALM_GIRL; set(v) = prefs.edit().putString("v_per", v).apply()
     var sosContact: String get() = prefs.getString("sos_contact", "").orEmpty(); set(v) = prefs.edit().putString("sos_contact", v.trim()).apply()
     var customPersonality: String get() = prefs.getString("personality", "").orEmpty(); set(v) = prefs.edit().putString("personality", v.trim()).apply()
