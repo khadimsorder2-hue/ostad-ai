@@ -32,7 +32,8 @@ class DeviceAppMapAndOfflineAsrTest {
 
     @Test
     fun `partial token overlap stays below threshold`() {
-        val s = DeviceAppMap.matchScore("google play services", "", "play", listOf("play"), false)
+        // কোনো substring match নেই — শুধু ১টি টোকেন মিল ("play"), বাকি দুটি ("music") নেই
+        val s = DeviceAppMap.matchScore("google play services", "", "play music", listOf("play", "music"), false)
         assertTrue("expected weak score, got $s", s < 0.5)
     }
 
