@@ -12,8 +12,8 @@ android {
         applicationId = "com.khademul.voiceagent"
         minSdk = 24
         targetSdk = 35
-        versionCode = 31
-        versionName = "11.3"
+        versionCode = 32
+        versionName = "11.4"
     }
 
     // Dual-ABI Release Splits: produces ARM 32-bit (armeabi-v7a), ARM 64-bit (arm64-v8a),
@@ -62,6 +62,14 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+        // v11.4 — x86/x86_64 নেটিভ বাদ: রিয়েল ডিভাইসে (ARM) লাগে না, universal APK অর্ধেক হয়ে যায়
+        jniLibs {
+            excludes += "lib/x86/**"
+            excludes += "lib/x86_64/**"
+            // armeabi-v7a libs সব APK-তে থাকবে (v7a split এ ৩২-বিট, universal এ ৩২-বিট compat প্রসেস,
+            // arm64 split এ শুধু arm64 নেটিভ — সেখানে libostad_espeak.so আরম্ভ বানানো হয়েছে)
+            pickFirsts += "lib/**/libc++_shared.so"
         }
     }
 }

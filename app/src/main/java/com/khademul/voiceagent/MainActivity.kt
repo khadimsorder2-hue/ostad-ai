@@ -916,7 +916,10 @@ class MainActivity : AppCompatActivity(), AgentOrchestrator.Listener {
     override fun onAnswer(answer: String, autoSpeak: Boolean, askFollowUp: Boolean) {
         runOnUiThread {
             tvAnswer.text = answer
-            if (autoSpeak) {
+            // v11.4 — হ্যান্ডস-ফ্রি বাবল চালু থাকলে সেটাই একমাত্র ভয়েস (single voice owner)।
+            // অ্যাপ খোলা থাকলেও অ্যাপ আলাদা TTS বাজাবে না — এতে ৩-৪ বার বাজার বাগ বন্ধ হয়।
+            val bubbleOwnsVoice = HandsFreeBubbleService.IS_RUNNING
+            if (autoSpeak && !bubbleOwnsVoice) {
                 voiceOrbView.setState(OstadVoiceOrbView.OrbState.SPEAKING)
                 voicePlayer.speak(
                     answer,

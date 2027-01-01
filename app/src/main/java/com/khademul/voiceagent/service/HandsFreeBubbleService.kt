@@ -237,6 +237,7 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
                         }
                     } else {
                         HapticHelper.tick(this)
+                        orbWrap.triggerRipple()
                         voicePlayer?.interrupt()
                         togglePanel(params.x, params.y)
                     }
@@ -268,49 +269,111 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             try { w.addView(p, params) } catch (_: Exception) {}
         }
         panelOpen = true
+        // v11.4 — স্মুথ ওপেন অ্যানিমেশন: নিচ থেকে স্লাইড + ফেড
+        try {
+            val slide = android.view.animation.TranslateAnimation(0f, 0f, (28 * resources.displayMetrics.density).toFloat(), 0f).apply {
+                duration = 230L
+                interpolator = DecelerateInterpolator()
+            }
+            val fade = android.view.animation.AlphaAnimation(0f, 1f).apply { duration = 200L }
+            p.startAnimation(android.view.animation.AnimationSet(false).apply {
+                addAnimation(slide); addAnimation(fade)
+            })
+        } catch (_: Exception) {}
     }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+    // v11.4 প্রিমিয়াম প্যানেল — গ্লাসমরফিজম কার্ড, গ্রেডিয়েন্ট বর্ডার, স্টেট-রিবন,
+    // স্ক্রলেবল উত্তর কার্ড, গ্রেডিয়েন্ট অ্যাকশন বাটন, স্মুথ ওপেন অ্যানিমেশন।
+    // ─────────────────────────────────────────────────────────────────────────────
+    private fun glassPanelBg(d: Float): android.graphics.drawable.Drawable =
+        android.graphics.drawable.LayerDrawable(arrayOf(
+            GradientDrawable().apply { // গ্রেডিয়েন্ট বর্ডার
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = intArrayOf(Color.parseColor("#B322D3EE"), Color.parseColor("#966366F1"), Color.parseColor("#8034D399"))
+                cornerRadius = 30f * d
+            },
+            GradientDrawable().apply { // গ্লাস বডি
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = intArrayOf(Color.parseColor("#F30D1526"), Color.parseColor("#F5121D36"))
+                cornerRadius = 29.4f * d
+            }
+        )).apply { setLayerInset(1, (1.4f * d).toInt(), (1.4f * d).toInt(), (1.4f * d).toInt(), (1.4f * d).toInt()) }
+
+    private fun innerCard(d: Float, fillColor: String = "#1A2236"): GradientDrawable =
+        GradientDrawable().apply {
+            cornerRadius = 16f * d
+            setColor(Color.parseColor(fillColor))
+            setStroke((0.8f * d).toInt(), Color.parseColor("#2B3A5C"))
+        }
+
+    private fun pillBtn(text: String, gradientColors: Array<String>, d: Float, onClick: () -> Unit): Button =
+        Button(this).apply {
+            this.text = text
+            textSize = 12.5f; isAllCaps = false
+            setTextColor(Color.WHITE)
+            stateListAnimator = null
+            setOnClickListener { HapticHelper.tick(this@HandsFreeBubbleService); onClick() }
+            background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.TL_BR
+                cornerRadius = 24f * d
+                colors = gradientColors.map { Color.parseColor(it) }.toIntArray()
+                setStroke((0.8f * d).toInt(), Color.parseColor("#4C5F82"))
+            }
+        }
 
     private fun buildPanel() {
         val dm = resources.displayMetrics
         fun dp(v: Int) = (v * dm.density).toInt()
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = 30f * dm.density
-                orientation = GradientDrawable.Orientation.TL_BR
-                colors = intArrayOf(Color.parseColor("#FA141B3A"), Color.parseColor("#FA070B18"))
-                setStroke(dp(1), Color.parseColor("#806366F1"))
-            }
-            setPadding(dp(20), dp(14), dp(20), dp(18))
+            background = glassPanelBg(dm.density)
+            setPadding(dp(18), dp(12), dp(18), dp(16))
+            elevation = dp(8).toFloat()
         }
         panel.addView(View(this).apply {
-            background = GradientDrawable().apply { cornerRadius = 4f * dm.density; setColor(Color.parseColor("#475569")) }
-        }, LinearLayout.LayoutParams(dp(40), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(8) })
+            background = GradientDrawable().apply { cornerRadius = 4f * dm.density; setColor(Color.parseColor("#5B729A")) }
+        }, LinearLayout.LayoutParams(dp(44), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(8) })
 
+        // হেডার: গ্রেডিয়েন্ট অর্ব ডট + টাইটেল + ইঞ্জিন চিপ + গ্লাস ক্লোজ
         val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        titleRow.addView(TextView(this).apply {
-            text = "✦ ওস্তাদ হ্যান্ডস-ফ্রি সহযোগী"
-            textSize = 14f
-            setTypeface(Typeface.DEFAULT_BOLD)
-            setTextColor(Color.parseColor("#F1F5F9"))
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val orbDot = TextView(this).apply {
+            text = "✦"; textSize = 15f; setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = intArrayOf(Color.parseColor("#22D3EE"), Color.parseColor("#6366F1"))
+                cornerRadius = 20f * dm.density
+            }
+            gravity = Gravity.CENTER
+        }
+        titleRow.addView(orbDot, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(9) })
+        val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleCol.addView(TextView(this).apply {
+            text = "ওস্তাদ হ্যান্ডস-ফ্রি"
+            textSize = 15f; setTypeface(Typeface.DEFAULT_BOLD); setTextColor(Color.parseColor("#F1F5F9"))
+        })
+        titleCol.addView(TextView(this).apply {
+            text = "স্ক্রিনের উপরেই সম্পূর্ণ ভয়েস এজেন্ট"
+            textSize = 10f; setTextColor(Color.parseColor("#7C8DB0")); setPadding(0, dp(1), 0, 0)
+        })
+        titleRow.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         titleRow.addView(Button(this).apply {
             text = "✕"; textSize = 12f
             setTextColor(Color.parseColor("#F87171"))
-            setBackgroundColor(Color.TRANSPARENT)
+            background = innerCard(dm.density, "#1A1228")
             setOnClickListener { panelRoot?.visibility = View.GONE; panelOpen = false }
-        }, LinearLayout.LayoutParams(dp(34), dp(30)))
-        panel.addView(titleRow)
+        }, LinearLayout.LayoutParams(dp(32), dp(32)))
+        panel.addView(titleRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        // রেডিনেস স্ট্রিপ — অ্যাক্সেসিবিলিটি / ওভারলে / মাইক লাইভ স্ট্যাটাস (লাইট ভ্যারিয়েন্ট অ্যাপ চিপসহ প্যানেল)
+        // রেডিনেস স্ট্রিপ — অ্যাক্সেসিবিলিটি / ওভারলে / মাইক লাইভ স্ট্যাটাস
         val readiness = TextView(this).apply {
-            textSize = 11f
+            textSize = 10.5f
             val acc = AgentAccessibilityService.isConnected()
             val ovl = Settings.canDrawOverlays(this@HandsFreeBubbleService)
             val mic = hasMicPermission()
             text = "এজেন্ট পাওয়ার: অ্যাক্সেসিবিলিটি ${if (acc) "✓" else "✗"} · ওভারলে ${if (ovl) "✓" else "✗"} · মাইক ${if (mic) "✓" else "✗"}"
             setTextColor(Color.parseColor(if (acc && ovl && mic) "#34D399" else "#FBBF24"))
-            setPadding(0, dp(6), 0, 0)
+            setPadding(0, dp(8), 0, 0)
         }
         panel.addView(readiness)
 
@@ -359,31 +422,65 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             if (!OfflineAsrEngine.isModelReady(this@HandsFreeBubbleService)) btnAsr.visibility = View.VISIBLE
         }
 
+        // v11.4 স্টেট রিবন — সামনে ডট + স্ট্যাটাস টেক্সট (গ্লাস পিল)
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = innerCard(dm.density, "#12203B")
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        val statusDot = View(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#22D3EE")) }
+        }
+        statusRow.addView(statusDot, LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(8) })
         val tvStatus = TextView(this).apply {
             text = "🎙 শুনছি… বলুন"
             textSize = 13f
             setTypeface(Typeface.DEFAULT_BOLD)
             setTextColor(Color.parseColor("#22D3EE"))
-            setPadding(0, dp(10), 0, dp(4))
         }
-        panel.addView(tvStatus)
+        statusRow.addView(tvStatus, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(statusRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
 
+        // শোনা কথার চিপ
+        val heardCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = innerCard(dm.density, "#16263F")
+            setPadding(dp(12), dp(8), dp(12), dp(9))
+        }
+        heardCard.addView(TextView(this).apply {
+            text = "🎙 আপনি বললেন"
+            textSize = 9.5f; setTextColor(Color.parseColor("#6EE7F9")); setTypeface(Typeface.DEFAULT_BOLD)
+        })
         val tvHeard = TextView(this).apply {
             text = ""
-            textSize = 14f
+            textSize = 14.5f
             setTextColor(Color.WHITE)
-            setPadding(0, dp(2), 0, dp(6))
+            setPadding(0, dp(3), 0, 0)
         }
-        panel.addView(tvHeard)
+        heardCard.addView(tvHeard)
+        panel.addView(heardCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
 
+        // উত্তর কার্ড — স্ক্রলেবল, সর্বোচ্চ উচ্চতা সীমিত
+        val answerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = innerCard(dm.density)
+            setPadding(dp(12), dp(8), dp(12), dp(10))
+        }
+        answerCard.addView(TextView(this).apply {
+            text = "✦ ওস্তাদের উত্তর"
+            textSize = 9.5f; setTextColor(Color.parseColor("#A5B4FC")); setTypeface(Typeface.DEFAULT_BOLD)
+        })
         val tvAnswer = TextView(this).apply {
             text = "ব্রাউজার, অ্যাপ, কল (SIM সহ), সেটিংস — সব বলা যাবে।\nযেমন: \"01XXXXXXXXX এই নম্বরটা SIM 1 থেকে call dao\""
-            textSize = 12f
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setMaxLines(6)
-            setPadding(0, dp(2), 0, dp(10))
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#D8E2F5"))
+            setPadding(0, dp(3), 0, 0)
         }
-        panel.addView(tvAnswer)
+        val answerScroll = android.widget.ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false; addView(tvAnswer)
+        }
+        answerCard.addView(answerScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(120)))
+        panel.addView(answerCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
 
         val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(
@@ -392,22 +489,22 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             "🔔 নোটিফিকেশন" to "notification পড়ে শোনাও"
         ).forEach { (label, command) ->
             chips.addView(TextView(this).apply {
-                text = label; textSize = 12f
-                setTextColor(Color.parseColor("#E2E8F0"))
-                setPadding(dp(14), dp(9), dp(14), dp(9))
+                text = label; textSize = 11.5f
+                setTextColor(Color.parseColor("#CFE9FF"))
+                setPadding(dp(13), dp(8), dp(13), dp(8))
                 background = GradientDrawable().apply {
                     cornerRadius = 20f * dm.density
-                    setColor(Color.parseColor("#1E293B")); setStroke(dp(1), Color.parseColor("#334155"))
+                    setColor(Color.parseColor("#152441")); setStroke(dp(1), Color.parseColor("#2C4A7C"))
                 }
                 setOnClickListener {
                     HapticHelper.tick(this@HandsFreeBubbleService)
                     AgentOrchestrator.start(this@HandsFreeBubbleService, command, origin = ExecutionOrigin.FLOATING_BUBBLE)
                 }
-            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(7) })
         }
         panel.addView(android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false; addView(chips)
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8); bottomMargin = dp(4) })
 
         // অ্যাপ-ম্যাপ কুইক চিপ — ডিভাইসের অ্যাপ এক ট্যাপে (FB Lite/IG Lite সহ সব অ্যাপ ইনডেক্সড)
         // ইনডেক্সিং ব্যাকগ্রাউন্ডে — মেইন থ্রেড জ্যাঙ্ক নেই
@@ -451,42 +548,35 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
 
         val confirmBtn = Button(this).apply {
             text = "✅ অনুমোদন দিন (Confirm)"
-            textSize = 12f
+            textSize = 12.5f
             isAllCaps = false
             setTextColor(Color.WHITE)
+            stateListAnimator = null
             visibility = View.GONE
-            background = GradientDrawable().apply { cornerRadius = 24f * dm.density; setColor(Color.parseColor("#059669")) }
+            background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.TL_BR
+                cornerRadius = 24f * dm.density
+                colors = intArrayOf(Color.parseColor("#10B981"), Color.parseColor("#059669"))
+            }
             setOnClickListener {
                 approvePendingConfirmation()
             }
         }
-        panel.addView(confirmBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(8) })
+        panel.addView(confirmBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(8); bottomMargin = dp(8) })
         btnConfirmPending = confirmBtn
 
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnListen = Button(this).apply {
-            text = "🎙 শুনুন"; textSize = 12f; isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { cornerRadius = 30f * dm.density; setColor(Color.parseColor("#6C63FF")) }
-            setOnClickListener {
-                HapticHelper.tick(this@HandsFreeBubbleService)
-                voicePlayer?.interrupt()
-                startVoiceLoop("🎙 শুনছি… বলুন")
-            }
+        val btnListen = pillBtn("🎙 শুনুন", arrayOf("#7C7CFF", "#5B5BE8"), dm.density) {
+            voicePlayer?.interrupt()
+            startVoiceLoop("🎙 শুনছি… বলুন")
         }
-        val btnStop = Button(this).apply {
-            text = "⏹ স্টপ"; textSize = 12f; isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { cornerRadius = 30f * dm.density; setColor(Color.parseColor("#E11D48")) }
-            setOnClickListener {
-                HapticHelper.tick(this@HandsFreeBubbleService)
-                AgentOrchestrator.stop()
-                stopVoiceLoopInternal()
-                setPanelText(status = "⏹ লুপ স্টপ — \"শুনুন\" চেপে আবার শুরু করুন।", heard = "", answer = tvPanelAnswer?.text?.toString().orEmpty())
-            }
+        val btnStop = pillBtn("⏹ স্টপ", arrayOf("#F43F5E", "#CF1140"), dm.density) {
+            AgentOrchestrator.stop()
+            stopVoiceLoopInternal()
+            setPanelText(status = "⏹ লুপ স্টপ — \"শুনুন\" চেপে আবার শুরু করুন।", heard = "", answer = tvPanelAnswer?.text?.toString().orEmpty())
         }
-        btnRow.addView(btnListen, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
-        btnRow.addView(btnStop, LinearLayout.LayoutParams(0, dp(48), 1f))
+        btnRow.addView(btnListen, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(8) })
+        btnRow.addView(btnStop, LinearLayout.LayoutParams(0, dp(46), 1f))
         panel.addView(btnRow)
 
         val translateRow = LinearLayout(this).apply {
@@ -497,9 +587,12 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             text = if (liveTranslateLoopOn) "🌐 BN⇄EN লুপ: চালু" else "🌐 BN⇄EN লুপ"
             textSize = 12f; isAllCaps = false
             setTextColor(Color.WHITE)
+            stateListAnimator = null
             background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.TL_BR
                 cornerRadius = 24f * dm.density
-                setColor(Color.parseColor(if (liveTranslateLoopOn) "#0284C7" else "#1E293B"))
+                colors = intArrayOf(Color.parseColor("#0EA5E9"), Color.parseColor("#0369A1"))
+                setStroke((0.8f * dm.density).toInt(), Color.parseColor("#3A5F8A"))
             }
             setOnClickListener {
                 HapticHelper.tick(this@HandsFreeBubbleService)
@@ -517,17 +610,20 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             text = "👁️ স্ক্রিন অনুবাদ"
             textSize = 12f; isAllCaps = false
             setTextColor(Color.WHITE)
+            stateListAnimator = null
             background = GradientDrawable().apply {
+                orientation = GradientDrawable.Orientation.TL_BR
                 cornerRadius = 24f * dm.density
-                setColor(Color.parseColor("#0F766E"))
+                colors = intArrayOf(Color.parseColor("#14B8A6"), Color.parseColor("#0F766E"))
+                setStroke((0.8f * dm.density).toInt(), Color.parseColor("#2C5F5A"))
             }
             setOnClickListener {
                 HapticHelper.tick(this@HandsFreeBubbleService)
                 translateCurrentScreenOverlay()
             }
         }
-        translateRow.addView(btnLiveTrans, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(6) })
-        translateRow.addView(btnScreenTrans, LinearLayout.LayoutParams(0, dp(36), 1f))
+        translateRow.addView(btnLiveTrans, LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) })
+        translateRow.addView(btnScreenTrans, LinearLayout.LayoutParams(0, dp(38), 1f))
         panel.addView(translateRow)
 
         panelRoot = panel
@@ -599,17 +695,26 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = 26f * dm.density
-                setColor(Color.parseColor("#E6141A29"))
-            }
-            setPadding((12 * dm.density).toInt(), (8 * dm.density).toInt(), (12 * dm.density).toInt(), (8 * dm.density).toInt())
+            elevation = (6 * dm.density).toFloat()
+            // v11.4 — গ্লাস মেসেজ বাবল + সায়ান অ্যাকসেন্ট বার
+            background = android.graphics.drawable.LayerDrawable(arrayOf(
+                GradientDrawable().apply {
+                    cornerRadius = 24f * dm.density
+                    setColor(Color.parseColor("#22D3EE"))
+                },
+                GradientDrawable().apply {
+                    cornerRadius = 24f * dm.density
+                    colors = intArrayOf(Color.parseColor("#F4111B30"), Color.parseColor("#F41A2547"))
+                    orientation = GradientDrawable.Orientation.TL_BR
+                }
+            )).apply { setLayerInset(1, (2.5f * dm.density).toInt(), 0, 0, 0) }
+            setPadding((12 * dm.density).toInt(), (9 * dm.density).toInt(), (12 * dm.density).toInt(), (9 * dm.density).toInt())
         }
         val badge = TextView(this).apply {
-            text = "✦"; textSize = 13f; setTextColor(Color.parseColor("#22D3EE"))
+            text = "✦"; textSize = 13f; setTextColor(Color.parseColor("#67E8F9"))
         }
         val tv = TextView(this).apply {
-            textSize = 12f
+            textSize = 12.5f
             setTextColor(Color.WHITE)
             setMaxLines(3)
         }
@@ -624,16 +729,18 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             setPanelText(status = "মাইক্রোফোন অনুমতি দরকার — অ্যাপ খুলে Grant All চাপুন।")
             return
         }
-        // অফলাইন রিকগনিশন মোড বিশ্লেষণ: auto = গুগল না থাকলে/অফলাইনে ডিভাইস-মডেল,
+        // অফলাইন রিকগনিশন মোড বিশ্লেষণ: auto = ডিভাইস-মডেল সর্বদা প্রথম পছন্দ (v11.4 offline-first),
         // offline = সবসময় ডিভাইস-মডেল, google = শুধু গুগল।
         val mode = SecurePrefs(this).asrEngineMode
         val googleOk = SpeechRecognizer.isRecognitionAvailable(this)
         val offlineOk = OfflineAsrEngine.canUseOffline(this)
         val online = SystemControlHelper.isOnline(this)
+        // v11.4: auto মোডে এখন ডিভাইস-মডেল থাকলে ইন্টারনেট থাকলেও সেটাই ব্যবহার হয় —
+        // অফলাইন ইঞ্জিন দ্রুত, নিঃশব্দ-নির্ভর, আর গুগল bn-BD অফলাইন মডেল না থাকলে ফাঁকি দেয়।
         val wantOffline = when (mode) {
             SecurePrefs.ASR_MODE_OFFLINE -> true
             SecurePrefs.ASR_MODE_GOOGLE -> false
-            else -> !googleOk || !online || offlineOk // auto: ডিভাইস-মডেল থাকলে সেটাই প্রায়োরিটি (দ্রুত, খরচ শূন্য)
+            else -> offlineOk || !googleOk || !online
         }
         if (wantOffline && offlineOk) {
             if (startOfflineMic()) {
@@ -645,10 +752,16 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             }
             // অফলাইন শুরু ব্যর্থ হলে গুগলে ফলব্যাক
         }
+        if (wantOffline && !offlineOk && online && googleOk) {
+            // v11.4: মডেল নেই + ইন্টারনেট আছে → সাথে সাথে অটো-ডাউনলোড শুরু (ব্যাকগ্রাউন্ড),
+            // আর এর মধ্যে গুগল দিয়ে শোনা চালু থাকে। ডাউনলোড শেষ হলে লুপ অফলাইনে স্যুইচ হবে।
+            beginAutoModelDownload()
+        }
         if (!googleOk) {
             setPanelText(status = if (OfflineAsrEngine.isModelReady(this))
                 "রিকগনাইজার চালু করা যায়নি — অ্যাপ খুলে অফলাইন ভয়েস প্যাক আবার সেট করুন।"
-            else "স্পিচ রিকগনিশন নেই — অ্যাপে গিয়ে Offline Voice Pack ডাউনলোড করুন।")
+            else if (online) "অফলাইন ভয়েস মডেল ডাউনলোড হচ্ছে — একবার ইন্টারনেট লাগবে, তারপর সবসময় অফলাইন।"
+            else "স্পিচ রিকগনিশন নেই — একবার ইন্টারনেট দিয়ে অফলাইন ভয়েস প্যাক ডাউনলোড করুন।")
             return
         }
         voiceLoopOn = true
@@ -660,6 +773,35 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         }
         setPanelText(status = statusText, heard = "")
         resumeListening()
+    }
+
+    // v11.4 — অফলাইন মডেল অটো-ডাউনলোড (একবার): ব্যবহারকারীকে বাটন খুঁজতে হবে না।
+    @Volatile private var autoDownloadingModel = false
+    private fun beginAutoModelDownload() {
+        if (autoDownloadingModel || OfflineAsrEngine.isModelReady(this)) return
+        if (!SystemControlHelper.isOnline(this)) return
+        autoDownloadingModel = true
+        updateAsrBadge()
+        setPanelText(status = "⬇ অফলাইন ভয়েস মডেল ডাউনলোড হচ্ছে (একবার) — এর মধ্যে গুগল দিয়ে শুনছি…")
+        Thread {
+            val ok = try {
+                OfflineAsrEngine.downloadModel(this) { _, pct, _ ->
+                    mainHandler.post { tvAsrBadge?.text = "⬇ অফলাইন মডেল $pct%" }
+                }
+            } catch (_: Throwable) { false }
+            mainHandler.post {
+                autoDownloadingModel = false
+                updateAsrBadge()
+                if (ok && voiceLoopOn && !offlineAsrActive) {
+                    if (startOfflineMic()) {
+                        try { speech?.stopListening() } catch (_: Exception) {}
+                        setPanelText(status = "⚡ অফলাইন মডেল রেডি — এখন ইন্টারনেট ছাড়াও শুনতে পারব!")
+                    }
+                } else if (!ok) {
+                    setPanelText(status = "❌ অফলাইন মডেল ডাউনলোড হয়নি — ইন্টারনেট দেখে আবার \"শুনুন\" চাপুন (রেজিউম হবে)।")
+                }
+            }
+        }.start()
     }
 
     /** ডিভাইস-মডেল দিয়ে মাইক লুপ শুরু — ১০০% অফলাইন। */
@@ -724,6 +866,9 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, SecurePrefs(this@HandsFreeBubbleService).language)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            // v11.4 — অফলাইনে গুগলের ডাউনলোড-করা অফলাইন মডেল ব্যবহার করতে বলা হয় (Android 6+),
+            // অনলাইনে বারবার "কথা শুনতে পারছি না" লুপ এড়াতে কারেন্ট-ইনপুট অডিও শর্ত শিথিল।
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, !SystemControlHelper.isOnline(this@HandsFreeBubbleService))
         }
         try {
             speech?.startListening(i)
@@ -743,6 +888,8 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         }
         override fun onRmsChanged(rmsdB: Float) {
             val ev = vad.onRmsSample(rmsdB, System.currentTimeMillis(), voicePlayer?.isSpeaking == true)
+            // v11.4 — অর্ব মাইক লেভেলে সাড়া দেয় (লাইভ ভিজ্যুয়াল ফিডব্যাক)
+            bubbleOrb?.setMicLevel(((rmsdB + 55f) / 45f).coerceIn(0f, 1f))
             if (ev == VoiceActivityDetector.Event.BARGE_IN && SecurePrefs(this@HandsFreeBubbleService).bargeInEnabled) {
                 voicePlayer?.interrupt()
             }
@@ -897,11 +1044,21 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         msgRoot?.visibility = View.GONE
         val hud = card ?: LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(10))
-            background = GradientDrawable().apply {
-                cornerRadius = 20f * d
-                setColor(Color.parseColor("#EB0A1124"))
-            }
+            setPadding(dp(15), dp(12), dp(15), dp(12))
+            elevation = dp(7).toFloat()
+            // v11.4 — টাস্ক HUD: গ্লাস কার্ড + গ্রেডিয়েন্ট বর্ডার
+            background = android.graphics.drawable.LayerDrawable(arrayOf(
+                GradientDrawable().apply {
+                    orientation = GradientDrawable.Orientation.TL_BR
+                    colors = intArrayOf(Color.parseColor("#9B22D3EE"), Color.parseColor("#8A6366F1"))
+                    cornerRadius = 22f * d
+                },
+                GradientDrawable().apply {
+                    orientation = GradientDrawable.Orientation.TL_BR
+                    colors = intArrayOf(Color.parseColor("#F30C1428"), Color.parseColor("#F4141C38"))
+                    cornerRadius = 21.4f * d
+                }
+            )).apply { setLayerInset(1, (1.4f * d).toInt(), (1.4f * d).toInt(), (1.4f * d).toInt(), (1.4f * d).toInt()) }
             val body = TextView(this@HandsFreeBubbleService).apply {
                 textSize = 12.5f
                 setTextColor(Color.WHITE)
@@ -919,9 +1076,11 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
                 textSize = 12f
                 isAllCaps = false
                 setTextColor(Color.WHITE)
+                stateListAnimator = null
                 background = GradientDrawable().apply {
-                    cornerRadius = 16f * d
-                    setColor(Color.parseColor("#334155"))
+                    orientation = GradientDrawable.Orientation.TL_BR
+                    cornerRadius = 17f * d
+                    colors = intArrayOf(Color.parseColor("#475569"), Color.parseColor("#293548"))
                 }
                 setOnClickListener {
                     HapticHelper.tick(this@HandsFreeBubbleService)
@@ -934,9 +1093,11 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
                 textSize = 12f
                 isAllCaps = false
                 setTextColor(Color.WHITE)
+                stateListAnimator = null
                 background = GradientDrawable().apply {
-                    cornerRadius = 16f * d
-                    setColor(Color.parseColor("#E11D48"))
+                    orientation = GradientDrawable.Orientation.TL_BR
+                    cornerRadius = 17f * d
+                    colors = intArrayOf(Color.parseColor("#F43F5E"), Color.parseColor("#BE123C"))
                 }
                 setOnClickListener {
                     HapticHelper.tick(this@HandsFreeBubbleService)
@@ -990,11 +1151,25 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener {
         mainHandler.postDelayed(hideCard, 6000)
     }
 
+    // v11.4 — একই টেক্সট পরপর ২ বার এলে দ্বিতীয়বার TTS বাজবে না (ডুপ্লিকেট ভয়েস গার্ড)।
+    @Volatile private var lastSpokenTtsText: String = ""
+    @Volatile private var lastSpokenTtsAtMs: Long = 0L
+
     private fun speakAnswer(text: String) {
+        val clean = text.trim()
+        val now = System.currentTimeMillis()
+        if (clean.isNotEmpty() && clean == lastSpokenTtsText && now - lastSpokenTtsAtMs < 8_000L) {
+            busy = false
+            if (voiceLoopOn) mainHandler.postDelayed({ resumeListening() }, 300)
+            return
+        }
+        if (clean.isNotEmpty()) { lastSpokenTtsText = clean; lastSpokenTtsAtMs = now }
+        bubbleOrb?.setSpeaking(true)
         val prefs = SecurePrefs(this)
         voicePlayer?.speak(
             text, prefs.getApiKeysList(), prefs.voiceEngine, prefs.voicePersona, prefs.language,
             onDone = {
+                bubbleOrb?.setSpeaking(false)
                 busy = false
                 if (voiceLoopOn) mainHandler.postDelayed({ resumeListening() }, 450)
             }

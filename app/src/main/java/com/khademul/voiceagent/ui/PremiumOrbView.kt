@@ -13,9 +13,11 @@ import android.os.SystemClock
 import android.view.View
 
 /**
- * প্রিমিয়াম হ্যান্ডস-ফ্রি ফ্লোটিং অর্ব — মাল্টি-লেয়ার গ্লাস ডিজাইন:
+ * Ostad v11.4 প্রিমিয়াম হ্যান্ডস-ফ্রি ফ্লোটিং অর্ব — মাল্টি-লেয়ার গ্লাস ডিজাইন:
  * বাইরের গ্লো ব্লুম → স্টপ-সমৃদ্ধ গ্লাস বডি → রিম লাইট → ঘূর্ণায়মান দ্বৈত আর্ক
- * → স্পেকুলার হাইলাইট → স্টেট-গ্লো সহ সেন্টার সিম্বল। ব্রিদিং পালস ও স্মুথ ৬০fps অ্যানিমেশন।
+ * → স্পেকুলার হাইলাইট → স্টেট-গ্লো সহ সেন্টার সিম্বল।
+ * v11.4: মাইক-লেভেল রিঅ্যাক্টিভ পালস (কথা বললে অর্ব নিঃশ্বাস নেয়), স্পিকিং-স্টেট রিং
+ * ব্রিদিং, হ্যাপটিক-ফ্রেন্ডলি ট্যাপ রিপল, অ্যান্টি-অ্যালিয়াসড পারফরম্যান্স টিউন।
  */
 class PremiumOrbView(context: Context, private val reducedMotion: Boolean = false) : View(context) {
 
@@ -27,17 +29,22 @@ class PremiumOrbView(context: Context, private val reducedMotion: Boolean = fals
         strokeCap = Paint.Cap.ROUND
     }
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ripplePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
-        setShadowLayer(14f, 0f, 0f, 0x9922D3EE.toInt())
+        setShadowLayer(14f, 0f, 0f, 0x9922D3EE)
     }
 
     private val arcRect = RectF()
 
     @Volatile private var symbol: String = "✦"
     @Volatile private var active: Boolean = false
+    // v11.4 — লাইভ মাইক লেভেল (0..1); ব্যবহারকারী কথা বললে অর্ব তার সাথে নাড়ে
+    @Volatile private var micLevel: Float = 0f
+    @Volatile private var speakingNow: Boolean = false
     private var running = false
+    private var rippleStartMs: Long = 0L
 
     private val animTicker = object : Runnable {
         override fun run() {
@@ -66,9 +73,25 @@ class PremiumOrbView(context: Context, private val reducedMotion: Boolean = fals
         symbol = s
         if (isActive != active) {
             active = isActive
-            textPaint.setShadowLayer(if (isActive) 22f else 14f, 0f, 0f, if (isActive) 0xB322D3EE.toInt() else 0x9922D3EE.toInt())
+            textPaint.setShadowLayer(if (isActive) 22f else 14f, 0f, 0f, if (isActive) 0xB322D3EE else 0x9922D3EE)
         }
         invalidate()
+    }
+
+    /** v11.4 — মাইক RMS (dB) থেকে 0..1 লেভেল; লিসেনিং অবস্থায় অর্ব তাতে সাড়া দেয়। */
+    fun setMicLevel(level: Float) {
+        micLevel = level.coerceIn(0f, 1f)
+    }
+
+    /** v11.4 — ওস্তাদ যখন নিজে কথা বলে (TTS), অর্বের রিং স্পিকার-মোডে দোলে। */
+    fun setSpeaking(isSpeaking: Boolean) {
+        speakingNow = isSpeaking
+    }
+
+    /** v11.4 — ট্যাপ রিপল (হ্যাপটিক ফিডব্যাকের ভিজ্যুয়াল অংশ)। */
+    fun triggerRipple() {
+        rippleStartMs = SystemClock.uptimeMillis()
+        if (!running) { running = true; post(animTicker); postDelayed({ if (SystemClock.uptimeMillis() - rippleStartMs > 700) running = false }, 800) }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -77,8 +100,12 @@ class PremiumOrbView(context: Context, private val reducedMotion: Boolean = fals
         val cy = height / 2f
         val maxR = width / 2f
         val orbR = maxR * 0.44f
-        val t = if (reducedMotion) 0f else (SystemClock.uptimeMillis() % 6000L) / 6000f
-        val breathe = if (reducedMotion) 1f else 1f + 0.045f * kotlin.math.sin(t * 2f * Math.PI).toFloat()
+        val now = SystemClock.uptimeMillis()
+        val t = if (reducedMotion) 0f else (now % 6000L) / 6000f
+        // v11.4 — মাইক লেভেল/স্পিকিং ব্রিদিং: শান্ত অবস্থায় হালকা, কথা বললে প্রাণবন্ত
+        val react = (if (active) micLevel else 0f) * 0.10f + (if (speakingNow) 0.05f else 0f)
+        val breathe = if (reducedMotion) 1f + react
+            else 1f + 0.045f * kotlin.math.sin(t * 2f * Math.PI).toFloat() + react
         val glowBoost = if (active) 1.5f else 1f
 
         // 1) বাইরের সফট গ্লো ব্লুম
@@ -121,11 +148,12 @@ class PremiumOrbView(context: Context, private val reducedMotion: Boolean = fals
         )
         canvas.drawCircle(cx, cy, br - rimPaint.strokeWidth / 2f, rimPaint)
 
-        // 4) ঘূর্ণায়মান দ্বৈত আর্ক (রিং)
+        // 4) ঘূর্ণায়মান দ্বৈত আর্ক (রিং) — স্পিকিং হলে বেশি দোল, মাইক-লেভেলে গতি
         val ringR = orbR * 1.32f * breathe
         arcRect.set(cx - ringR, cy - ringR, cx + ringR, cy + ringR)
         arcPaint.strokeWidth = maxR * 0.045f
-        val rot = if (reducedMotion) 0f else t * 360f
+        val speed = if (speakingNow) 1.6f else 1f
+        val rot = if (reducedMotion) 0f else t * 360f * speed
         // আর্ক ১: সায়ান
         arcPaint.shader = null
         arcPaint.color = if (active) 0xFF22D3EE.toInt() else 0xB322D3EE.toInt()
@@ -137,6 +165,26 @@ class PremiumOrbView(context: Context, private val reducedMotion: Boolean = fals
         arcPaint.color = 0x66FFFFFF.toInt()
         arcPaint.strokeWidth = maxR * 0.028f
         canvas.drawArc(arcRect, rot + 290f, 36f, false, arcPaint)
+
+        // 4b) v11.4 — অ্যাক্টিভ লিসেনিং হলে বাইরের সূক্ষ্ম পালস রিং
+        if (active && !reducedMotion) {
+            val pulsePhase = (now % 1400L) / 1400f
+            val pulseR = ringR + maxR * 0.16f * pulsePhase
+            val pulseAlpha = (0x55 * (1f - pulsePhase)).toInt().coerceIn(0, 0x55)
+            ripplePaint.strokeWidth = maxR * 0.018f
+            ripplePaint.color = (pulseAlpha shl 24) or 0x22D3EE
+            canvas.drawCircle(cx, cy, pulseR, ripplePaint)
+        }
+
+        // 4c) v11.4 — ট্যাপ রিপল
+        if (rippleStartMs > 0L) {
+            val rp = (now - rippleStartMs) / 650f
+            if (rp in 0f..1f) {
+                ripplePaint.strokeWidth = maxR * 0.03f * (1f - rp)
+                ripplePaint.color = ((0x66 * (1f - rp)).toInt().coerceIn(0, 0x66) shl 24) or 0xFFFFFF
+                canvas.drawCircle(cx, cy, orbR + (maxR - orbR) * rp, ripplePaint)
+            } else rippleStartMs = 0L
+        }
 
         // 5) স্পেকুলার গ্লাস হাইলাইট
         highlightPaint.color = 0x59FFFFFF

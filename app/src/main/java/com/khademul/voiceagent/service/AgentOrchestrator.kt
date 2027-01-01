@@ -1217,7 +1217,19 @@ object AgentOrchestrator {
 
     private fun postStatus(msg: String, badge: String) { mainHandler.post { listeners.forEach { it.onStatus("Status: $msg", badge) } } }
     private fun postLog(line: String) { mainHandler.post { listeners.forEach { it.onLog(line) } } }
-    private fun postAnswer(answer: String, autoSpeak: Boolean, askFollowUp: Boolean) { mainHandler.post { listeners.forEach { it.onAnswer(answer, autoSpeak, askFollowUp) } } }
+
+    // v11.4 — একই উত্তর বারবার post হলে (duplicate completion path) শুধু একবারই listener-দের যায়।
+    // এতে MainActivity + HandsFreeBubble দুটো একসাথে ৩-৪ বার TTS বাজানোর মূল উৎস বন্ধ হয়।
+    private var lastAnswerText: String = ""
+    private var lastAnswerAtMs: Long = 0L
+
+    private fun postAnswer(answer: String, autoSpeak: Boolean, askFollowUp: Boolean) {
+        val now = System.currentTimeMillis()
+        val norm = answer.trim()
+        if (norm.isNotEmpty() && norm == lastAnswerText && now - lastAnswerAtMs < 6_000L) return
+        if (norm.isNotEmpty()) { lastAnswerText = norm; lastAnswerAtMs = now }
+        mainHandler.post { listeners.forEach { it.onAnswer(answer, autoSpeak, askFollowUp) } }
+    }
     private fun postPlan(p: String, s: String) { mainHandler.post { listeners.forEach { it.onPlan(p, s) } } }
     private fun postCapture(on: Boolean) { mainHandler.post { listeners.forEach { it.onCapture(on) } } }
     private fun postMetrics() { mainHandler.post { listeners.forEach { it.onMetricsChanged() } } }

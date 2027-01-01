@@ -310,6 +310,54 @@ class PermissionCenterActivity : AppCompatActivity() {
         })
         root.addView(assistCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
 
+        // ─── v11.4 অফলাইন ভয়েস প্যাক কার্ড — এক জায়গা থেকেই মডেল ডাউনলোড/স্ট্যাটাস ───
+        val asrCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassCard(borderColor = 0xFF22D3EE.toInt(), bgColor = 0xFF0C1B2E.toInt())
+            setPadding(dp(15), dp(14), dp(15), dp(14))
+        }
+        asrCard.addView(label("🎧 অফলাইন ভয়েস প্যাক", 14f, 0xFF22D3EE.toInt(), bold = true))
+        val asrStatus = label("", 11.5f, 0xFFCBD5E1.toInt()).apply { setPadding(0, dp(6), 0, 0) }
+        val asrBtn = Button(this).apply {
+            textSize = 12.5f; isAllCaps = false; stateListAnimator = null
+            setTextColor(Color.WHITE)
+            background = gradientButton(0xFF0891B2.toInt(), 0xFF155E75.toInt())
+        }
+        fun refreshAsrCard() {
+            val ready = com.khademul.voiceagent.util.OfflineAsrEngine.isModelReady(this)
+            val bytes = com.khademul.voiceagent.util.OfflineAsrEngine.downloadedBytes(this)
+            asrStatus.text = if (ready) {
+                "✓ ডিভাইস-মডেল রেডি (${com.khademul.voiceagent.util.OfflineAsrEngine.humanSize(bytes)}) — ইন্টারনেট ছাড়াই কথা চিনবে ও কমান্ড বুঝবে।"
+            } else if (bytes > 0) {
+                "⬇ আংশিক ডাউনলোড: ${com.khademul.voiceagent.util.OfflineAsrEngine.humanSize(bytes)} — ইন্টারনেট দিয়ে চালিয়ে যান (রেজিউম হবে)।"
+            } else {
+                "বাংলা+ইংরেজি কথা চেনার ডিভাইস-মডেল (~${com.khademul.voiceagent.util.OfflineAsrEngine.MODEL_TOTAL_MB}MB) একবার ডাউনলোড করলেই সারাজীবন অফলাইনে চলবে।"
+            }
+            asrBtn.text = if (ready) "✓ ইনস্টল হয়ে গেছে" else "⬇ এখন ডাউনলোড করুন"
+            asrBtn.isEnabled = !ready
+            asrBtn.alpha = if (ready) 0.6f else 1f
+        }
+        refreshAsrCard()
+        asrCard.addView(asrStatus)
+        asrBtn.setOnClickListener {
+            if (com.khademul.voiceagent.util.OfflineAsrEngine.isModelReady(this)) return@setOnClickListener
+            asrBtn.isEnabled = false
+            asrBtn.text = "⬇ ০%"
+            Thread {
+                val ok = try {
+                    com.khademul.voiceagent.util.OfflineAsrEngine.downloadModel(this) { _, pct, _ ->
+                        runOnUiThread { if (!com.khademul.voiceagent.util.OfflineAsrEngine.isModelReady(this)) asrBtn.text = "⬇ $pct%" }
+                    }
+                } catch (_: Throwable) { false }
+                runOnUiThread {
+                    refreshAsrCard()
+                    if (!ok) android.widget.Toast.makeText(this, "ডাউনলোড হয়নি — ইন্টারনেট দেখে আবার চাপুন (রেজিউম হবে)", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }.start()
+        }
+        asrCard.addView(asrBtn, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(10) })
+        root.addView(asrCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         fun addSection(sectionHeader: String, sectionItems: List<Item>) {
             root.addView(label(sectionHeader, 11f, 0xFF64748B.toInt(), bold = true).apply {

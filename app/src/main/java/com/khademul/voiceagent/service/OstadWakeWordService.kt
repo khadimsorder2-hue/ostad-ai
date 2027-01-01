@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import com.khademul.voiceagent.MainActivity
 import com.khademul.voiceagent.agent.ExecutionOrigin
 import com.khademul.voiceagent.storage.SecurePrefs
+import com.khademul.voiceagent.util.OfflineAsrEngine
 import com.khademul.voiceagent.voice.VoicePlayer
 
 /**
@@ -39,6 +40,9 @@ class OstadWakeWordService : Service() {
     private var isDestroyed = false
     private var consecutiveErrors = 0
     private var voicePlayer: VoicePlayer? = null
+    // v11.4 — ১০০% অফলাইন ওয়েক-ওয়ার্ড (ডিভাইস-মডেল) লুপ
+    private var offlineWake: com.khademul.voiceagent.util.OfflineAsrEngine.MicAsrLoop? = null
+    @Volatile private var offlineCommandWindowUntil: Long = 0L
 
     companion object {
         private const val CHANNEL_ID = "ostad_wake_channel"
@@ -100,6 +104,8 @@ class OstadWakeWordService : Service() {
         isRunning = false
         mainHandler.removeCallbacksAndMessages(null)
         try { recognizer?.destroy() } catch (_: Exception) {}
+        try { offlineWake?.stop() } catch (_: Exception) {}
+        offlineWake = null
         voicePlayer?.release()
         super.onDestroy()
     }
@@ -110,10 +116,17 @@ class OstadWakeWordService : Service() {
     }
 
     private fun listenLoop(commandMode: Boolean) {
-        if (isDestroyed || !SpeechRecognizer.isRecognitionAvailable(this)) return
+        if (isDestroyed) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             stopSelf(); return
         }
+        // v11.4 — মডেল থাকলে ওয়েক-ওয়ার্ডও ১০০% অফলাইনে চলে (শুধু google মোডে গুগল ব্যবহার হয়)
+        val preferOffline = SecurePrefs(this).asrEngineMode != SecurePrefs.ASR_MODE_GOOGLE
+        if (OfflineAsrEngine.canUseOffline(this) && preferOffline) {
+            startOfflineWakeLoop()
+            return
+        }
+        if (isDestroyed || !SpeechRecognizer.isRecognitionAvailable(this)) return
         isListeningCommand = commandMode
         try {
             recognizer?.destroy()
@@ -177,6 +190,51 @@ class OstadWakeWordService : Service() {
                 AgentOrchestrator.start(this, spoken, origin = ExecutionOrigin.WAKE_WORD)
             }
             mainHandler.postDelayed({ listenLoop(false) }, 2500)
+        }
+    }
+
+    /** v11.4 — ডিভাইস-মডেল দিয়ে চলা অফলাইন ওয়েক-ওয়ার্ড লুপ: ইন্টারনেট ছাড়াই "ওস্তাদ" শুনতে পারে। */
+    private fun startOfflineWakeLoop() {
+        try { recognizer?.destroy() } catch (_: Exception) {}
+        recognizer = null
+        val prefs = SecurePrefs(this)
+        val loop = com.khademul.voiceagent.util.OfflineAsrEngine.MicAsrLoop(
+            this,
+            onFinal = { heard ->
+                if (!isDestroyed && OfflineAsrEngine.isModelReady(this)) handleOfflineWake(heard)
+            }
+        )
+        val ok = try { loop.start() } catch (_: Throwable) { false }
+        if (ok) {
+            offlineWake = loop
+        } else {
+            // অফলাইন ইঞ্জিন চালু হয়নি → গুগল লুপে ফলব্যাক
+            mainHandler.postDelayed({ listenLoop(false) }, 1500)
+        }
+    }
+
+    private fun handleOfflineWake(heardRaw: String) {
+        if (isDestroyed) return
+        val heard = heardRaw.trim()
+        if (heard.isBlank() || com.khademul.voiceagent.voice.VoiceEchoGuard.isLikelySelfEcho(heard)) return
+        val prefs = SecurePrefs(this)
+        val lower = heard.lowercase()
+        val matched = wakeTokens().firstOrNull { lower.contains(it) }
+        if (matched != null) {
+            val idx = lower.indexOf(matched)
+            val trailing = if (idx >= 0) heard.substring(idx + matched.length).trim().removePrefix(",").trim() else ""
+            if (trailing.length > 2) {
+                AgentOrchestrator.start(this, trailing, origin = ExecutionOrigin.WAKE_WORD)
+            } else {
+                offlineCommandWindowUntil = System.currentTimeMillis() + 12_000L
+                voicePlayer?.speak(
+                    if (prefs.language.startsWith("bn")) "জি, বলুন" else "Yes, listening",
+                    prefs.getApiKeysList(), prefs.voiceEngine, prefs.voicePersona, prefs.language
+                )
+            }
+        } else if (System.currentTimeMillis() < offlineCommandWindowUntil && heard.length > 2) {
+            AgentOrchestrator.start(this, heard, origin = ExecutionOrigin.WAKE_WORD)
+            offlineCommandWindowUntil = 0L
         }
     }
 

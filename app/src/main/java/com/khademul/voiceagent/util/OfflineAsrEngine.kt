@@ -34,13 +34,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 object OfflineAsrEngine {
 
     const val MODEL_TAG = "bn-streaming-v1"
-    private const val BASE_URL =
-        "https://huggingface.co/csukuangfj2/sherpa-onnx-streaming-zipformer-bn-vosk-2026-02-09/resolve/main"
+    // v11.4 — মুখ্য (HuggingFace) + ব্যাকআপ মিরর: একটা ব্লক হলে আরেকটা থেকে ডাউনলোড হবে
+    private val BASE_URLS = listOf(
+        "https://huggingface.co/csukuangfj2/sherpa-onnx-streaming-zipformer-bn-vosk-2026-02-09/resolve/main",
+        "https://hf-mirror.com/csukuangfj2/sherpa-onnx-streaming-zipformer-bn-vosk-2026-02-09/resolve/main"
+    )
     private const val ENCODER = "encoder.onnx"
     private const val DECODER = "decoder.onnx"
     private const val JOINER = "joiner.onnx"
     private const val TOKENS = "tokens.txt"
     val REQUIRED_FILES = listOf(ENCODER, DECODER, JOINER, TOKENS)
+    /** v11.4 — পুরো প্যাকের আনুমানিক সাইজ (MB), UI-তে দেখানোর জন্য (encoder 87 + decoder 2 + joiner 1 ≈ 90MB)। */
+    const val MODEL_TOTAL_MB = 90
 
     private const val PREF_KEY = "offline_asr_meta"
 
@@ -55,7 +60,7 @@ object OfflineAsrEngine {
         if (full.exists()) full.length() else File(modelDir(context), "$f.part").takeIf { it.exists() }?.length() ?: 0L
     }
 
-    /** মডেল ডাউনলোড (কানেকশন ভাঙলে পরে আবার চালালে .part ফাইল থেকে রেজিউম হয়)। */
+    /** মডেল ডাউনলোড (কানেকশন ভাঙলে পরে আবার চালালে .part ফাইল থেকে রেজিউম হয়; মিরর ফলব্যাকসহ)। */
     fun downloadModel(context: Context, onProgress: (fileName: String, percent: Int, totalPct: Int) -> Unit = { _, _, _ -> }): Boolean {
         val dir = modelDir(context).apply { mkdirs() }
         var ok = true
@@ -63,40 +68,44 @@ object OfflineAsrEngine {
             val dest = File(dir, name)
             if (dest.exists() && dest.length() > 1024) { onProgress(name, 100, 100); continue }
             val part = File(dir, "$name.part")
-            try {
-                val url = URL("$BASE_URL/$name")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 20000; readTimeout = 30000; instanceFollowRedirects = true
-                }
-                if (part.exists() && part.length() > 0) conn.setRequestProperty("Range", "bytes=${part.length()}-")
-                conn.connect()
-                val remaining = conn.contentLength
-                val total = if (remaining > 0) part.length() + remaining else -1L
-                FileOutputStream(part, part.exists() && part.length() > 0).use { out ->
-                    conn.inputStream.use { input ->
-                        val buf = ByteArray(64 * 1024)
-                        var downloaded = part.length()
-                        var lastPct = -1
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            downloaded += n
-                            if (total > 0) {
-                                val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-                                if (pct != lastPct) { lastPct = pct; onProgress(name, pct, pct) }
+            var done = false
+            var lastErr: Exception? = null
+            for (base in BASE_URLS) {
+                if (done) break
+                try {
+                    val url = URL("$base/$name")
+                    val conn = (url.openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 20000; readTimeout = 30000; instanceFollowRedirects = true
+                    }
+                    if (part.exists() && part.length() > 0) conn.setRequestProperty("Range", "bytes=${part.length()}-")
+                    conn.connect()
+                    val remaining = conn.contentLength
+                    val total = if (remaining > 0) part.length() + remaining else -1L
+                    FileOutputStream(part, part.exists() && part.length() > 0).use { out ->
+                        conn.inputStream.use { input ->
+                            val buf = ByteArray(64 * 1024)
+                            var downloaded = part.length()
+                            var lastPct = -1
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                downloaded += n
+                                if (total > 0) {
+                                    val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                                    if (pct != lastPct) { lastPct = pct; onProgress(name, pct, pct) }
+                                }
                             }
                         }
                     }
+                    if (dest.exists()) dest.delete()
+                    if (!part.renameTo(dest) || dest.length() <= 1024) { dest.delete(); }
+                    else { done = true; onProgress(name, 100, 100) }
+                } catch (e: Exception) {
+                    lastErr = e
                 }
-                if (dest.exists()) dest.delete()
-                if (!part.renameTo(dest) || dest.length() <= 1024) { dest.delete(); ok = false }
-                if (ok) onProgress(name, 100, 100)
-            } catch (_: Exception) {
-                ok = false
-                break
             }
-            if (!ok) break
+            if (!done) { ok = false; break }
         }
         saveMeta(context, ok)
         return ok
