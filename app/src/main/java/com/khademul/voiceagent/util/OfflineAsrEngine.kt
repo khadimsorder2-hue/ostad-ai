@@ -224,8 +224,7 @@ object OfflineAsrEngine {
     /** অফলাইন মোডে ব্যবহারযোগ্য কি না (মডেল আছে + মাইক পারমিশন আছে)। */
     fun canUseOffline(context: Context): Boolean =
         isModelReady(context) &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
-                == PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     fun humanSize(bytes: Long): String = when {
         bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f GB", bytes / 1073741824.0)
