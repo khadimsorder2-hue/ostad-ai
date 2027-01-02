@@ -37,57 +37,96 @@ class HoloVoiceHud(
     private val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private var webView: WebView? = null
-    private var added = false
+    /** v11.6 — শুধু আসল সংযুক্ত (attached) হলেই true; আগের async বাগে show() true দিয়েও HUD অদৃশ্য থাকত। */
+    @Volatile private var added = false
     private var lastMicPushMs = 0L
 
     private val view: View? get() = webView
 
     @SuppressLint("SetJavaScriptEnabled")
     fun show(): Boolean {
-        if (webView != null) return true
-        return try {
-            val dm = service.resources.displayMetrics
-            val d = dm.density
-            val wv = WebView(service).apply {
-                setBackgroundColor(Color.TRANSPARENT)
-                setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                isVerticalScrollBarEnabled = false
-                settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = false
-                    blockNetworkLoads = true
-                    allowFileAccess = false
-                    allowContentAccess = false
-                    cacheMode = WebSettings.LOAD_NO_CACHE
-                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    textZoom = 100
-                }
-                addJavascriptInterface(Bridge(), "OstadHud")
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = true
-                }
-                loadDataWithBaseURL(null, buildHtml((dm.widthPixels / d).toInt().coerceAtLeast(240)), "text/html", "utf-8", null)
-            }
-            webView = wv
-            val params = WindowManager.LayoutParams(
-                minOf(dm.widthPixels - (24 * d).toInt(), (430 * d).toInt()),
-                minOf((dm.heightPixels * 0.62f).toInt(), (480 * d).toInt()),
-                overlayType(),
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                android.graphics.PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                x = 0
-                y = (18 * d).toInt()
-            }
-            mainHandler.post {
-                try { wm.addView(wv, params); added = true } catch (_: Throwable) { added = false }
-            }
-            true
+        // v11.6 — আগের সংযোগ টিকে আছে কি না যাচাই: WebView অবজেক্ট বেঁচে থাকলেও
+        // উইন্ডো সংযোগ ভেঙে গেলে (MIUI ব্যাকগ্রাউন্ড-পপআপ ব্লক ইত্যাদি) পুনরায় সংযোগ দরকার।
+        if (webView != null && added) return true
+        val wv = webView ?: try {
+            createWebView()
         } catch (_: Throwable) {
             webView = null
+            return false
+        }
+        webView = wv
+        return attach(wv)
+    }
+
+    /** v11.6 — HUD আসলেই স্ক্রিনে সংযুক্ত আছে কি না। */
+    fun isActuallyAttached(): Boolean = webView != null && added
+
+    private fun createWebView(): WebView {
+        val dm = service.resources.displayMetrics
+        val d = dm.density
+        return WebView(service).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            // v11.6 — LAYER_TYPE_HARDWARE স্বচ্চ WebView-কে অনেক ডিভাইসে অদৃশ্য করে দেয়;
+            // উইন্ডো নিজেই hardware-accelerated, তাই ভিউ-লেভেল হার্ডওয়্যার লেয়ার নেই।
+            setLayerType(View.LAYER_TYPE_NONE, null)
+            isVerticalScrollBarEnabled = false
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = false
+                blockNetworkLoads = true
+                allowFileAccess = false
+                allowContentAccess = false
+                cacheMode = WebSettings.LOAD_NO_CACHE
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                textZoom = 100
+            }
+            addJavascriptInterface(Bridge(), "OstadHud")
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = true
+            }
+            loadDataWithBaseURL(null, buildHtml((dm.widthPixels / d).toInt().coerceAtLeast(240)), "text/html", "utf-8", null)
+        }
+    }
+
+    /** v11.6 — সিঙ্ক্রোনাস সংযোগ: মেইন থ্রেডে থাকলে এখনই addView, সফল হলেই true ফেরত। */
+    private fun attach(wv: WebView): Boolean {
+        val dm = service.resources.displayMetrics
+        val d = dm.density
+        val params = WindowManager.LayoutParams(
+            minOf(dm.widthPixels - (24 * d).toInt(), (430 * d).toInt()),
+            minOf((dm.heightPixels * 0.62f).toInt(), (480 * d).toInt()),
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            android.graphics.PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            x = 0
+            y = (18 * d).toInt()
+        }
+        return if (Looper.myLooper() == mainHandler.looper) {
+            attachNow(wv, params)
+        } else {
+            // বিরল নন-মেইন কল: সিঙ্ক্রোনাস ফল সহ অপেক্ষা (সর্বোচ্চ ১ সেকেন্ড)।
+            val latch = java.util.concurrent.CountDownLatch(1)
+            var ok = false
+            mainHandler.post {
+                ok = attachNow(wv, params)
+                latch.countDown()
+            }
+            try { latch.await(1, java.util.concurrent.TimeUnit.SECONDS) } catch (_: InterruptedException) {}
+            ok
+        }
+    }
+
+    private fun attachNow(wv: WebView, params: WindowManager.LayoutParams): Boolean {
+        return try {
+            wm.addView(wv, params)
+            added = true
+            true
+        } catch (_: Throwable) {
+            added = false
             false
         }
     }
@@ -97,18 +136,21 @@ class HoloVoiceHud(
         else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
 
     fun hide() {
-        mainHandler.post {
+        val run = Runnable {
             try { webView?.let { wm.removeView(it) } } catch (_: Throwable) {}
             added = false
         }
+        if (Looper.myLooper() == mainHandler.looper) run.run() else mainHandler.post(run)
     }
 
     fun release() {
         hide()
-        mainHandler.post {
+        val run = Runnable {
             try { webView?.destroy() } catch (_: Throwable) {}
             webView = null
+            added = false
         }
+        if (Looper.myLooper() == mainHandler.looper) run.run() else mainHandler.post(run)
     }
 
     val isShowing: Boolean get() = added
@@ -292,7 +334,7 @@ class HoloVoiceHud(
   <div class="scan-beam"></div>
   <div class="hdr">
     <div>
-      <div class="code-tag">SYS.OSTAD // HOLO-VOICE v11.5</div>
+      <div class="code-tag">SYS.OSTAD // HOLO-VOICE v11.6</div>
       <div class="title">ওস্তাদ হ্যান্ডস-ফ্রি HUD</div>
     </div>
     <div style="display:flex; gap:6px;">

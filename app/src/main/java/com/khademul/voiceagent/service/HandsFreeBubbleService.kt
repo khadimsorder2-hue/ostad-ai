@@ -73,6 +73,11 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener, HoloVoiceH
             private set
 
         const val EXTRA_LIVE_TRANSLATE = "ostad_live_translate_mode"
+        // v11.6 — নোটিফিকেশন রিকভারি অ্যাকশন: ওভারলে ব্লক হলেও ইউজার নোটিফিকেশন থেকে
+        // বাবল ফেরত আনতে/শুনতে/থামাতে পারবে।
+        const val ACTION_REATTACH_BUBBLE = "ostad_hf_reattach_bubble"
+        const val ACTION_START_LISTEN = "ostad_hf_start_listen"
+        const val ACTION_STOP_ALL = "ostad_hf_stop_all"
 
         fun start(context: Context, liveTranslateMode: Boolean = false) {
             val i = Intent(context, HandsFreeBubbleService::class.java).apply {
@@ -149,11 +154,37 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener, HoloVoiceH
         if (OstadWakeWordService.isRunning) { pausedWakeWord = true; OstadWakeWordService.stop(this) }
         voicePlayer = VoicePlayer(this)
         mainHandler.post {
-            if (Settings.canDrawOverlays(this)) showBubble() else stopSelf()
+            if (Settings.canDrawOverlays(this)) showBubble()
+            else {
+                // v11.6 — নীরব stopSelf বাদ: ইউজার জানবে কেন বাবল আসেনি আর কী করতে হবে।
+                guideOverlayBlocked()
+                stopSelf()
+            }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_REATTACH_BUBBLE -> {
+                mainHandler.post { reattachBubble() }
+                return START_NOT_STICKY
+            }
+            ACTION_START_LISTEN -> {
+                mainHandler.post {
+                    if (!Settings.canDrawOverlays(this@HandsFreeBubbleService) || bubbleRoot == null) reattachBubble()
+                    voicePlayer?.interrupt()
+                    openPanelForListening()
+                    startVoiceLoop("🎙 শুনছি… বলুন")
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_STOP_ALL -> {
+                AgentOrchestrator.stop()
+                stopVoiceLoopInternal()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
         if (intent?.getBooleanExtra(EXTRA_LIVE_TRANSLATE, false) == true) {
             liveTranslateLoopOn = true
             updateTranslateToggleUi()
@@ -255,11 +286,48 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener, HoloVoiceH
                 else -> false
             }
         }
-        try { wm?.addView(root, params); bubbleRoot = root } catch (_: Exception) {}
+        try {
+            wm?.addView(root, params)
+            bubbleRoot = root
+        } catch (_: Exception) {
+            bubbleRoot = null
+        }
+        if (bubbleRoot == null) {
+            // v11.6 — বাবল সংযোগ ব্যর্থ: ২ বার ডিলেড রিট্রাই, তাতেও ব্যর্থ হলে স্পষ্ট গাইড।
+            mainHandler.postDelayed({
+                if (bubbleRoot == null) {
+                    try { wm?.addView(root, params); bubbleRoot = root } catch (_: Exception) { bubbleRoot = null }
+                    if (bubbleRoot == null) mainHandler.postDelayed({
+                        if (bubbleRoot == null) guideOverlayBlocked()
+                    }, 900)
+                }
+            }, 500)
+        }
+    }
+
+    /** v11.6 — বাবল ফেরত আনা: নোটিফিকেশন "🫧 বাবল" অ্যাকশন ও প্যানেল-ফেইল পথ দুটোই এটা ব্যবহার করে। */
+    private fun reattachBubble() {
+        try { bubbleRoot?.let { wm?.removeView(it) } } catch (_: Exception) {}
+        bubbleRoot = null
+        if (!Settings.canDrawOverlays(this)) { guideOverlayBlocked(); return }
+        showBubble()
+        if (bubbleRoot != null) {
+            showBubbleMessage("🫧 বাবল ফেরত এসেছে — ট্যাপ করে বলুন")
+        }
+    }
+
+    /** v11.6 — নোটিফিকেশন "🎙 শুনুন" থেকে: প্যানেল খুলে লুপ চালু। */
+    private fun openPanelForListening() {
+        if (panelOpen) return
+        val hudShown = try {
+            if (showPanelHud()) holoHud?.isActuallyAttached() == true else false
+        } catch (_: Throwable) { false }
+        if (hudShown) { panelOpen = true; return }
+        if (showNativePanel()) { panelOpen = true; return }
+        guideOverlayBlocked()
     }
 
     private fun togglePanel(bx: Int, by: Int) {
-        val w = wm ?: return
         if (panelOpen) {
             hidePanelHud()
             panelRoot?.visibility = View.GONE
@@ -267,21 +335,49 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener, HoloVoiceH
             if (voiceLoopOn) setPanelText(status = "প্যানেল বন্ধ — লুপ চলছে, শুধু বলুন।")
             return
         }
-        // v11.5 — deepx-রেফারেন্স হলো HUD আগে চেষ্টা; ব্যর্থ হলে পুরনো নেটিভ গ্লাস প্যানেল
-        if (showPanelHud()) { panelOpen = true; return }
+        // v11.6 — deepx-স্টাইল হলো HUD আগে; কিন্তু show() true দিলেও আসল সংযোগ যাচাই করি —
+        // সংযোগ না হলে সঙ্গে সঙ্গে নেটিভ গ্লাস প্যানেলে পড়ি (ইউজারের ট্যাপ কখনো মৃত থাকবে না)।
+        val hudShown = try {
+            if (showPanelHud()) holoHud?.isActuallyAttached() == true else false
+        } catch (_: Throwable) { false }
+        if (hudShown) { panelOpen = true; return }
+        // HUD ব্যর্থ → পুরনো নেটিভ গ্লাস প্যানেল (সবসময় কাজ করে)
+        if (showNativePanel()) { panelOpen = true; return }
+        // দুটোই ব্যর্থ (ওভারলে ব্লক) → পরিষ্কার গাইড + নোটিফিকেশন বাটন
+        panelOpen = false
+        guideOverlayBlocked()
+    }
+
+    /** ওভারলে ব্লক হলে ডিভাইস-নির্দিষ্ট বাংলা গাইড (MIUI/ColorOS/OxygenOS বিশেষ নির্দেশনা সহ)। */
+    private fun guideOverlayBlocked() {
+        val manufacturer = (Build.MANUFACTURER ?: "").lowercase()
+        val extra = when {
+            manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || manufacturer.contains("poco") ->
+                "সেটিংস → অ্যাপস → ওস্তাদ → অন্যান্য অনুমতি → \"পপ-আপ উইন্ডো ব্যাকগ্রাউন্ডে দেখাও\" চালু করুন।"
+            manufacturer.contains("oppo") || manufacturer.contains("realme") || manufacturer.contains("oneplus") ->
+                "সেটিংস → অ্যাপ ম্যানেজমেন্ট → ওস্তাদ → ফ্লোটিং উইন্ডো অনুমতি চালু করুন।"
+            manufacturer.contains("vivo") -> "সেটিংস → অ্যাপস → ওস্তাদ → পপ-আপ অনুমতি চালু করুন।"
+            else -> "সেটিংসে গিয়ে \"অন্যান্য অ্যাপের উপরে আঁকার\" অনুমতি আবার যাচাই করুন।"
+        }
+        val msg = "⚠️ ফ্লোটিং প্যানেল দেখানো যাচ্ছে না। $extra নোটিফিকেশনের \"🎙 শুনুন\" বাটন দিয়ে ভয়েস চালু রাখা যাবে।"
+        showBubbleMessage("⚠️ প্যানেল ব্লকড — নোটিফিকেশনে \"🎙 শুনুন\" চাপুন")
+        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show()
+        android.util.Log.w("OstadHandsFree", "overlay panel blocked on $manufacturer")
+    }
+
+    private fun showNativePanel(): Boolean {
         if (panelRoot == null) buildPanel()
-        val p = panelRoot ?: return
-        p.visibility = View.VISIBLE
+        val p = panelRoot ?: return false
         if (p.parent == null) {
             val d = resources.displayMetrics.density
             val params = newOverlayParams(0, (20 * d).toInt()).apply {
                 width = minOf(resources.displayMetrics.widthPixels - (24 * d).toInt(), (420 * d).toInt())
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             }
-            try { w.addView(p, params) } catch (_: Exception) {}
+            val ok = try { wm?.addView(p, params); true } catch (_: Exception) { false }
+            if (!ok) return false
         }
-        panelOpen = true
-        // v11.4 — স্মুথ ওপেন অ্যানিমেশন: নিচ থেকে স্লাইড + ফেড
+        p.visibility = View.VISIBLE
         try {
             val slide = android.view.animation.TranslateAnimation(0f, 0f, (28 * resources.displayMetrics.density).toFloat(), 0f).apply {
                 duration = 230L
@@ -292,6 +388,7 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener, HoloVoiceH
                 addAnimation(slide); addAnimation(fade)
             })
         } catch (_: Exception) {}
+        return true
     }
 
     // ───────────────── v11.5 হলো HUD (deepx-স্টাইল WebView) ─────────────────
@@ -1226,7 +1323,7 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener, HoloVoiceH
         val w = wm ?: return
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
-        if (panelOpen) { panelRoot?.visibility = View.GONE; panelOpen = false }
+        if (panelOpen) { hidePanelHud(); panelRoot?.visibility = View.GONE; panelOpen = false }
         msgRoot?.visibility = View.GONE
         val hud = card ?: LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1525,11 +1622,32 @@ class HandsFreeBubbleService : Service(), AgentOrchestrator.Listener, HoloVoiceH
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        // v11.6 — রিকভারি বাটন: বাবল/প্যানেল কখনো ব্লক হলেও ইউজার নোটিফিকেশন থেকে
+        // বাবল ফেরত আনতে পারবে, সরাসরি শুনতে শুরু করতে পারবে, বা পুরো মোড বন্ধ করতে পারবে।
+        val reattachPi = PendingIntent.getService(
+            this, 11,
+            Intent(this, HandsFreeBubbleService::class.java).setAction(ACTION_REATTACH_BUBBLE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val listenPi = PendingIntent.getService(
+            this, 12,
+            Intent(this, HandsFreeBubbleService::class.java).setAction(ACTION_START_LISTEN),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopPi = PendingIntent.getService(
+            this, 13,
+            Intent(this, HandsFreeBubbleService::class.java).setAction(ACTION_STOP_ALL),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("ওস্তাদ হ্যান্ডস-ফ্রি")
             .setContentText(text)
             .setContentIntent(openApp)
+            .addAction(0, "🎙 শুনুন", listenPi)
+            .addAction(0, "🫧 বাবল আনো", reattachPi)
+            .addAction(0, "⏹ বন্ধ", stopPi)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text + "\n\nবাবল না দেখা গেলে \"🫧 বাবল আনো\" চাপুন।"))
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
